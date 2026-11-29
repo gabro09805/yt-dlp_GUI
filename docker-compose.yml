@@ -1,0 +1,29 @@
+services:
+  yt-dlp-webgui:
+    build:
+      context: .
+      args:
+        # Cambia questo valore (o usa --build-arg) per forzare il download
+        # dell'ultima versione di yt-dlp durante la build
+        CACHEBUST: "1"
+    image: yt-dlp-webgui:latest
+    container_name: yt-dlp-webgui
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Europe/Rome
+      # Canale yt-dlp: stable | nightly (modificabile anche dalla GUI)
+      - YTDLP_CHANNEL=stable
+      # Aggiorna yt-dlp automaticamente a ogni avvio del container
+      - AUTO_UPDATE=true
+      # Login opzionale (consigliato se esposto su Internet senza auth sul proxy)
+      - AUTH_USERNAME=
+      - AUTH_PASSWORD=
+      # Permetti di passare argomenti extra a yt-dlp dalla GUI
+      - ALLOW_EXTRA_ARGS=true
+    volumes:
+      - ./config:/config
+      - ./downloads:/downloads

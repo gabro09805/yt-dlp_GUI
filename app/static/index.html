@@ -1,0 +1,1166 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#171a21" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<title>yt-dlp Web GUI</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --panel2: #1e222b; --border: #2a2f3a;
+    --text: #e6e8ec; --muted: #8b93a3; --accent: #e5484d; --accent2: #ff6b6f;
+    --ok: #30a46c; --warn: #f5a524; --info: #3e8ef7; --radius: 10px; --side: 220px;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg:#f4f5f7; --panel:#fff; --panel2:#f0f1f4; --border:#dcdfe5; --text:#1b1e24; --muted:#636b78; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+
+  /* ---- layout con barra laterale ---- */
+  .side {
+    position:fixed; inset:0 auto 0 0; width:var(--side); background:var(--panel);
+    border-right:1px solid var(--border); display:flex; flex-direction:column; padding:14px 10px; gap:4px; z-index:10;
+  }
+  .brand { display:flex; align-items:center; gap:9px; font-weight:700; font-size:16px; padding:4px 8px 16px; }
+  .brand .logo { width:28px; height:28px; border-radius:8px; background:var(--accent); display:grid; place-items:center; color:#fff; font-size:13px; flex:none; }
+  .nav a {
+    display:flex; align-items:center; gap:10px; padding:9px 11px; border-radius:8px; color:var(--text);
+    text-decoration:none; font-weight:500; margin-bottom:2px;
+  }
+  .nav a .ic { width:20px; text-align:center; }
+  .nav a:hover { background:var(--panel2); }
+  .nav a.active { background:var(--panel2); color:var(--accent2); box-shadow: inset 3px 0 0 var(--accent); }
+  .nav a .count { margin-left:auto; font-size:11px; background:var(--info); color:#fff; border-radius:99px; padding:0 7px; }
+  .side .foot { margin-top:auto; display:grid; gap:8px; padding:8px 4px 0; border-top:1px solid var(--border); }
+  .nav a .lbl { flex:1; }
+  .side .foot button { display:flex; align-items:center; justify-content:center; gap:6px; }
+  .content { margin-left:var(--side); min-height:100vh; }
+  main { max-width:1100px; margin:0 auto; padding:22px; display:grid; grid-template-columns:minmax(0,1fr); gap:18px; }
+  [hidden] { display:none !important; }
+  .page { display:grid; grid-template-columns:minmax(0,1fr); gap:18px; }
+  .ptitle { font-size:20px; margin:0; }
+
+  .toolbar .scrollx { flex-wrap:nowrap; overflow-x:auto; max-width:100%; scrollbar-width:none; }
+  .toolbar .scrollx::-webkit-scrollbar { display:none; }
+  .logbar #logSearch { flex:0 1 220px; }
+  @media (max-width: 760px) { .logbar #logSearch { flex:1 1 100%; } }
+
+  .badge { font-size:12px; padding:3px 9px; border-radius:99px; background:var(--panel2); border:1px solid var(--border); color:var(--muted); white-space:nowrap; text-align:center; }
+  .badge.new { color:#111; background:var(--warn); border-color:var(--warn); }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:16px; }
+  h2 { font-size:14px; margin:0 0 12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  textarea, input[type=text], input[type=number], select {
+    width:100%; background:var(--panel2); color:var(--text); border:1px solid var(--border);
+    border-radius:8px; padding:9px 11px; font:inherit; outline:none;
+  }
+  textarea:focus, input:focus, select:focus { border-color:var(--info); }
+  textarea { min-height:80px; resize:vertical; font-family: ui-monospace, Consolas, monospace; font-size:13px; }
+  input.mono { font-family: ui-monospace, Consolas, monospace; font-size:13px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap:12px; margin-top:12px; }
+  label.f { display:grid; gap:5px; font-size:12px; color:var(--muted); }
+  .checks { display:flex; flex-wrap:wrap; gap:8px 18px; margin-top:12px; }
+  .checks label { display:flex; align-items:center; gap:6px; cursor:pointer; user-select:none; }
+  details { margin-top:12px; }
+  summary { cursor:pointer; color:var(--muted); font-size:13px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .spacer { flex:1; }
+  button {
+    font:inherit; border:1px solid var(--border); background:var(--panel2); color:var(--text);
+    padding:7px 13px; border-radius:8px; cursor:pointer; white-space:nowrap;
+  }
+  button:hover:not(:disabled) { border-color:var(--muted); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; padding:9px 18px; }
+  button.primary:hover:not(:disabled) { background:var(--accent2); border-color:var(--accent2); }
+  button.small { padding:4px 9px; font-size:12px; }
+  button.warn { background:var(--warn); border-color:var(--warn); color:#111; font-weight:600; }
+  button.danger:hover:not(:disabled) { border-color:var(--accent); color:var(--accent2); }
+  .jobs { display:grid; gap:10px; }
+  .job { background:var(--panel2); border:1px solid var(--border); border-radius:9px; padding:11px 13px; display:grid; gap:7px; }
+  .job .jbody { display:grid; gap:7px; min-width:0; }
+  .jobs.thumbs .job { grid-template-columns: 220px 1fr; column-gap:14px; align-items:start; }
+  .jobs.thumbs .job > .thumb { width:220px; aspect-ratio:16/9; object-fit:cover;
+    border-radius:7px; background:var(--border); display:flex; align-items:center; justify-content:center;
+    color:var(--muted); font-size:26px; }
+  /* schermi stretti: copertina a tutta larghezza sopra, testo sotto (come nell'anteprima) */
+  @media (max-width: 600px) {
+    .jobs.thumbs .job { grid-template-columns: 1fr; row-gap:10px; }
+    .jobs.thumbs .job > .thumb { width:100%; }
+  }
+  .job .top { display:flex; gap:10px; align-items:flex-start; }
+  .job .title { font-weight:600; word-break:break-word; flex:1; }
+  .job .url { font-size:12px; color:var(--muted); word-break:break-all; }
+  .job .url a { color:inherit; }
+  .chip { font-size:11px; font-weight:600; padding:2px 8px; border-radius:99px; text-transform:uppercase; letter-spacing:.03em; white-space:nowrap; }
+  .s-queued { background:#6b72804d; color:var(--muted); }
+  .s-running { background:#3e8ef733; color:var(--info); }
+  .s-postprocessing { background:#8e4ec633; color:#b48cf0; }
+  .s-done { background:#30a46c33; color:var(--ok); }
+  .s-error { background:#e5484d33; color:var(--accent2); }
+  .s-cancelled { background:#6b72804d; color:var(--muted); }
+  .bar { height:6px; background:var(--border); border-radius:99px; overflow:hidden; }
+  .bar > div { height:100%; background:var(--info); transition:width .4s; }
+  .bar.pp > div { background:#b48cf0; animation:pulse 1.2s infinite; }
+  .bar.done > div { background:var(--ok); }
+  .bar.err > div { background:var(--accent); }
+  @keyframes pulse { 50% { opacity:.45; } }
+  .meta { font-size:12px; color:var(--muted); display:flex; gap:14px; flex-wrap:wrap; }
+  .err { font-size:12px; color:var(--accent2); word-break:break-word; }
+  .files { font-size:12px; display:flex; flex-direction:column; gap:3px; }
+  .files a { color:var(--info); text-decoration:none; word-break:break-all; }
+  .files a:hover { text-decoration:underline; }
+  .actions { display:flex; gap:6px; flex-wrap:wrap; }
+  .empty { color:var(--muted); text-align:center; padding:26px; }
+  .filters button.active { border-color:var(--info); color:var(--info); }
+  select.small { width:auto; padding:4px 9px; font-size:12px; }
+  @media (max-width: 760px) { select.small { padding:7px 11px; font-size:16px; } }
+  /* interruttore a due posizioni: pulsanti uniti, uno solo attivo */
+  .seg { display:inline-flex; }
+  .seg button { border-radius:0; margin:0; }
+  .seg button + button { margin-left:-1px; }
+  .seg button:first-child { border-radius:8px 0 0 8px; }
+  .seg button:last-child { border-radius:0 8px 8px 0; }
+  .seg button:hover { position:relative; z-index:2; }
+  .seg button.active { position:relative; z-index:1; background:color-mix(in srgb, var(--info) 15%, transparent); }
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:12px; padding:0; width:min(900px, 94vw); }
+  dialog::backdrop { background:#000a; }
+  dialog .dh { display:flex; align-items:center; padding:12px 16px; border-bottom:1px solid var(--border); gap:10px; }
+  dialog .dh h3 { margin:0; font-size:15px; flex:1; }
+  dialog .db { padding:16px; display:grid; gap:12px; }
+  /* finestra aggiornamento yt-dlp: tendina e pulsanti tutti alla stessa altezza */
+  .upd-info { background:var(--panel2); border:1px solid var(--border); border-radius:9px; padding:12px 14px; }
+  .upd-info dl.kv { margin:0; }
+  .upd-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .upd-bar label { color:var(--muted); font-size:13px; }
+  .upd-bar select, .upd-bar button { height:38px; padding-top:0; padding-bottom:0; }
+  .upd-bar select { width:auto; min-width:200px; }
+  .upd-bar button { display:inline-flex; align-items:center; justify-content:center; padding-left:16px; padding-right:16px; }
+  pre.log { background:#0a0c10; color:#cfd6e4; border-radius:8px; padding:12px; max-height:60vh; overflow:auto; font-size:12px; margin:0; white-space:pre-wrap; word-break:break-all; }
+  .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--panel); border:1px solid var(--border); padding:10px 16px; border-radius:9px; box-shadow:0 8px 30px #0006; z-index:50; max-width:90vw; }
+  .toast.e { border-color:var(--accent); }
+  .hint { font-size:12px; color:var(--muted); }
+  code { background:var(--panel2); padding:1px 5px; border-radius:4px; font-size:12px; }
+  .cmd { font-family: ui-monospace, Consolas, monospace; font-size:12px; background:#0a0c10; color:#cfd6e4; padding:8px 10px; border-radius:7px; word-break:break-all; }
+
+  /* anteprima */
+  .pv { display:grid; grid-template-columns: 200px 1fr; gap:14px; background:var(--panel2); border:1px solid var(--border); border-radius:9px; padding:12px; }
+  .pv.noimg { grid-template-columns: 1fr; }
+  .pv img { width:200px; aspect-ratio:16/9; object-fit:cover; border-radius:7px; background:#000; }
+  .pv .t { font-weight:600; font-size:15px; word-break:break-word; }
+  .pv dl, dl.kv { display:grid; grid-template-columns:max-content 1fr; gap:4px 12px; margin:8px 0 0; font-size:13px; }
+  .pv dt, dl.kv dt { color:var(--muted); }
+  .pv dd, dl.kv dd { margin:0; word-break:break-word; }
+  .pv .fn { font-family: ui-monospace, Consolas, monospace; font-size:12px; }
+  .pv ol { margin:8px 0 0; padding-left:22px; max-height:320px; overflow:auto; font-size:13px; }
+  .pv ol li { padding:2px 0; }
+  .pv .warn { color:var(--warn); font-size:12px; margin-top:6px; }
+  .loading { color:var(--muted); padding:20px; text-align:center; }
+  @media (max-width: 600px) { .pv { grid-template-columns:1fr; } .pv img { width:100%; } }
+
+  /* formati */
+  .fmts { display:grid; gap:10px; }
+  .fmt { background:var(--panel2); border:1px solid var(--border); border-radius:9px; padding:11px 13px; display:grid; gap:7px; }
+  .fmt.editing { border-color:var(--info); }
+  .fmt .name { font-weight:600; font-size:15px; flex:1; }
+  .examples { display:flex; flex-wrap:wrap; gap:6px; }
+  .examples button { font-size:12px; padding:4px 9px; }
+
+  /* log */
+  .nav a .count.e { background:var(--accent); }
+  .logbox { background:#0a0c10; color:#cfd6e4; border-radius:8px; padding:8px 0; height:calc(100vh - 260px); min-height:320px;
+    overflow:auto; font:12px/1.55 ui-monospace, Consolas, monospace; }
+  .lg { display:grid; grid-template-columns:64px minmax(0,220px) minmax(0,1fr); gap:12px; padding:1px 12px; }
+  .lg:hover { background:#ffffff0d; }
+  .lg .t { color:#6b7280; }
+  .lg .s { color:#8b93a3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .lg .m { white-space:pre-wrap; word-break:break-word; }
+  .lg.error { background:#e5484d1a; } .lg.error .m { color:#ff6b6f; font-weight:600; }
+  .lg.warn .m { color:#f5a524; }
+  .lg.success .m { color:#4cc38a; }
+  .lg.detail .m { color:#7d8696; }
+  .lg .lv { display:inline-block; min-width:62px; margin-right:6px; font-weight:600; color:#8b93a3; }
+  .lg.warn .lv { color:#f5a524; } .lg.error .lv { color:#ff6b6f; }
+  .lg .kv { display:block; color:#7d8696; font-weight:400; word-break:break-all; }
+  .lg .kv .k { color:#5b6372; }
+  .logbox .empty { font-family:system-ui, sans-serif; }
+  @media (max-width: 760px) {
+    .lg { grid-template-columns:64px minmax(0,1fr); gap:2px 10px; padding:3px 10px; }
+    .lg .m { grid-column:1 / -1; }
+  }
+  /* ---- tablet / finestre medie: barra laterale solo icone ---- */
+  @media (min-width: 761px) and (max-width: 1023px) {
+    :root { --side:68px; }
+    .side { padding:14px 8px; }
+    .brand { justify-content:center; padding:4px 0 16px; }
+    .brand span:last-child, .nav a .lbl, .side .foot .badge, .side .foot .lbl { display:none; }
+    .nav a { justify-content:center; padding:10px 0; position:relative; }
+    .nav a .ic { font-size:18px; width:auto; }
+    .nav a .count { position:absolute; top:2px; right:3px; margin:0; }
+    .side .foot { padding:8px 0 0; }
+    .side .foot button { padding:8px 0; font-size:16px; }
+    main { padding:18px; }
+  }
+
+  /* ---- smartphone: intestazione in alto, navigazione in basso ---- */
+  @media (max-width: 760px) {
+    .side {
+      position:sticky; top:0; inset:auto; width:auto; flex-direction:row; align-items:center; gap:10px;
+      padding:8px calc(12px + env(safe-area-inset-right)) 8px calc(12px + env(safe-area-inset-left));
+      padding-top:calc(8px + env(safe-area-inset-top));
+      border-right:0; border-bottom:1px solid var(--border);
+    }
+    .brand { padding:0; flex:1; min-width:0; font-size:15px; }
+    .brand span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .side .foot { margin:0; border:0; padding:0; display:flex; }
+    .side .foot .badge { display:none; }
+    .side .foot button { padding:7px 11px; font-size:13px; }
+    .nav {
+      position:fixed; left:0; right:0; bottom:0; z-index:20; display:grid; grid-template-columns:repeat(4, 1fr); gap:2px;
+      background:var(--panel); border-top:1px solid var(--border); box-shadow:0 -4px 20px #0003;
+      padding:4px calc(4px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) calc(4px + env(safe-area-inset-left));
+    }
+    .nav a { flex-direction:column; gap:1px; margin:0; padding:6px 2px 5px; font-size:11px; position:relative; min-width:0; }
+    .nav a .ic { font-size:19px; width:auto; line-height:1.25; }
+    .nav a .lbl { flex:none; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .nav a .count { position:absolute; top:2px; left:calc(50% + 8px); margin:0; }
+    .nav a:hover { background:transparent; }
+    .nav a.active { background:var(--panel2); box-shadow: inset 0 3px 0 var(--accent); }
+    .content { margin-left:0; padding-bottom:calc(64px + env(safe-area-inset-bottom)); }
+    main { padding:12px calc(12px + env(safe-area-inset-right)) 12px calc(12px + env(safe-area-inset-left)); gap:12px; }
+    .page { gap:12px; }
+    .card { padding:13px; }
+    .ptitle { font-size:18px; }
+    /* 16px evita lo zoom automatico di iOS quando si tocca un campo */
+    textarea, input[type=text], input[type=number], select { font-size:16px; }
+    textarea { min-height:96px; }
+    /* bersagli più comodi da toccare */
+    button { padding:9px 13px; }
+    button.small { padding:7px 11px; font-size:13px; }
+    .checks label { padding:3px 0; }
+    .toast { bottom:calc(78px + env(safe-area-inset-bottom)); }
+    #form .row button { flex:1; }
+
+    /* barra "Coda e cronologia" */
+    .jobbar > h2, .jobbar #jobView, .jobbar .clears { flex-basis:100%; }
+    .jobbar .spacer { display:none; }
+    .jobbar #jobView button, .jobbar .clears button, .jobbar #filters { flex:1; }
+    .jobbar .clears { flex-wrap:nowrap; }
+
+    /* barra del log */
+    .logbar #logFilters { flex-basis:100%; }
+    .logbar .spacer { display:none; }
+    .logbar #logFilters button { flex:1 0 auto; }
+    .logbox { height:62dvh; min-height:260px; }
+
+    /* formati salvati: nome su una riga, pulsanti sotto */
+    .fmthead .name { flex-basis:100%; }
+
+    /* job */
+    .job { padding:10px 11px; }
+    .job .top { flex-wrap:wrap; }
+  }
+
+  /* pulsanti di esempio (anche template lunghi) vanno a capo invece di uscire dalla pagina */
+  .examples button { white-space:normal; text-align:left; overflow-wrap:anywhere; max-width:100%; }
+
+  /* ---- schermi piccoli: dialog a schermo intero, liste più compatte ---- */
+  @media (max-width: 600px) {
+    dialog { width:100vw; max-width:100vw; height:100dvh; max-height:100dvh; margin:0; border:0; border-radius:0; }
+    dialog .dh { position:sticky; top:0; z-index:1; background:var(--panel); flex-wrap:wrap;
+      padding:calc(10px + env(safe-area-inset-top)) 12px 10px; }
+    dialog .dh h3 { min-width:0; }
+    dialog .db { padding:12px 12px calc(12px + env(safe-area-inset-bottom)); }
+    pre.log { max-height:calc(100dvh - 110px); }
+    dl.kv { grid-template-columns:1fr; gap:0; }
+    dl.kv dd { margin-bottom:8px; }
+    .upd-info dl.kv dd:last-child { margin-bottom:0; }
+    .upd-bar label { flex-basis:100%; }
+    .upd-bar select { flex:1 1 100%; min-width:0; height:44px; }
+    .upd-bar .spacer { display:none; }
+    .upd-bar button { flex:1; height:44px; }
+    .pv { padding:10px; }
+  }
+</style>
+</head>
+<body>
+<aside class="side">
+  <div class="brand"><span class="logo">▶</span><span>yt-dlp Web GUI</span></div>
+  <nav class="nav">
+    <a href="#download" data-page="download" title="Download"><span class="ic">⬇</span><span class="lbl">Download</span><span class="count" id="activeCount" hidden></span></a>
+    <a href="#formati" data-page="formati" title="Formati"><span class="ic">🎚</span><span class="lbl">Formati</span></a>
+    <a href="#log" data-page="log" title="Log"><span class="ic">📜</span><span class="lbl">Log</span><span class="count e" id="logCount" hidden title="Errori non letti"></span></a>
+    <a href="#impostazioni" data-page="impostazioni" title="Impostazioni"><span class="ic">⚙</span><span class="lbl">Impostazioni</span></a>
+  </nav>
+  <div class="foot">
+    <span class="badge" id="ver">yt-dlp …</span>
+    <button id="btnUpdate" onclick="openUpdate()" title="Aggiorna yt-dlp"><span class="ic">⟳</span><span class="lbl" id="btnUpdateLbl">Aggiorna yt-dlp</span></button>
+  </div>
+</aside>
+
+<div class="content"><main>
+
+  <!-- =============================== DOWNLOAD =============================== -->
+  <section class="page" id="page-download">
+    <h1 class="ptitle">Download</h1>
+    <div class="card">
+      <h2>Nuovo download</h2>
+      <form id="form" onsubmit="submitJobs(event)">
+        <textarea id="urls" placeholder="Incolla uno o più URL (uno per riga)…" required></textarea>
+        <div class="grid">
+          <label class="f">Formato
+            <select id="preset" onchange="toggleCustom()"></select>
+          </label>
+          <label class="f" id="customWrap" hidden>Stringa formato (-f)
+            <input type="text" id="format" class="mono" placeholder="es. bv*[height<=1440]+ba/b">
+          </label>
+        </div>
+        <div class="checks">
+          <label><input type="checkbox" id="playlist"> Scarica intera playlist</label>
+          <label><input type="checkbox" id="embed_metadata" checked> Metadati</label>
+          <label><input type="checkbox" id="embed_thumbnail" checked> Copertina</label>
+          <label><input type="checkbox" id="embed_subs"> Sottotitoli</label>        </div>
+        <details>
+          <summary>Opzioni avanzate (solo per questo download)</summary>
+          <div class="grid">
+            <label class="f">Sottocartella
+              <input type="text" id="subdir" placeholder="es. Musica/Playlist">
+            </label>
+            <label class="f">Template nome file (-o)
+              <input type="text" id="template" class="mono" placeholder="">
+            </label>
+            <label class="f" id="extraWrap">Argomenti extra yt-dlp
+              <input type="text" id="extra_args" class="mono" placeholder="es. --limit-rate 5M">
+            </label>
+          </div>
+          <p class="hint">Lascia vuoto per usare i valori globali della pagina <a href="#impostazioni">Impostazioni</a>.
+            Per la sottocartella, <code>/</code> salva direttamente nella cartella download principale.</p>
+        </details>
+        <div class="row" style="margin-top:14px">
+          <button class="primary" type="submit" id="btnAdd">Scarica</button>
+          <button type="button" id="btnPreview" onclick="previewJobs()">🔍 Anteprima</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="row toolbar jobbar" style="margin-bottom:12px">
+        <h2 style="margin:0">Coda e cronologia</h2>
+        <span class="spacer"></span>
+        <div class="filters seg" id="jobView" title="Visualizzazione">
+          <button class="small" data-v="list">☰ Lista</button>
+          <button class="small" data-v="thumbs">🖼 Con anteprima</button>
+        </div>
+        <div class="row clears">
+          <select id="filters" class="small" title="Mostra" autocomplete="off">
+            <option value="all">Tutti</option>
+            <option value="active">Attivi</option>
+            <option value="done">Completati</option>
+            <option value="error">Errori e annullati</option>
+          </select>
+          <button class="small danger" id="btnClear" onclick="clearJobs()">Rimuovi terminati</button>
+        </div>
+      </div>
+      <div class="jobs" id="jobs"><div class="empty">Caricamento…</div></div>
+    </div>
+  </section>
+
+  <!-- =============================== FORMATI =============================== -->
+  <section class="page" id="page-formati" hidden>
+    <h1 class="ptitle">Formati personalizzati</h1>
+    <div class="card">
+      <h2 id="fmtFormTitle">Nuovo formato</h2>
+      <form id="fmtForm" onsubmit="saveFormat(event)">
+        <div class="grid" style="margin-top:0">
+          <label class="f">Nome *
+            <input type="text" id="cf_name" placeholder="es. Video 1440p" required>
+          </label>
+          <label class="f">Selezione formato (-f)
+            <input type="text" id="cf_format" class="mono" placeholder="es. bv*[height<=1440]+ba/b">
+          </label>
+          <label class="f">Ordinamento (-S)
+            <input type="text" id="cf_sort" class="mono" placeholder="es. res:1080,vcodec:h264">
+          </label>
+          <label class="f">Contenitore finale
+            <select id="cf_merge"></select>
+          </label>
+          <label class="f">Estrai solo audio
+            <select id="cf_audio_format"></select>
+          </label>
+          <label class="f" id="cfExtraWrap">Argomenti extra
+            <input type="text" id="cf_extra_args" class="mono" placeholder="es. --sponsorblock-remove all">
+          </label>
+        </div>
+        <p class="hint" style="margin:12px 0 6px">Comando risultante:</p>
+        <div class="cmd" id="cfCmd">yt-dlp</div>
+        <div class="row" style="margin-top:14px">
+          <button class="primary" type="submit" id="btnFmtSave">Salva formato</button>
+          <button type="button" id="btnFmtCancel" onclick="resetFormatForm()" hidden>Annulla modifica</button>
+          <span class="spacer"></span>
+        </div>
+        <details open>
+          <summary>Parti da un esempio (clicca per compilare il modulo, poi modificalo e salvalo)</summary>
+          <div class="hint" style="margin:10px 0 6px">Formati predefiniti della pagina Download:</div>
+          <div class="examples" id="presetExamples"></div>
+          <div class="hint" style="margin:10px 0 6px">Altri esempi:</div>
+          <div class="examples" id="examples"></div>
+          <p class="hint">
+            Guida: <a href="https://github.com/yt-dlp/yt-dlp#format-selection" target="_blank" rel="noreferrer">selezione formato</a> ·
+            <a href="https://github.com/yt-dlp/yt-dlp#sorting-formats" target="_blank" rel="noreferrer">ordinamento</a>.
+            <code>bv</code> = miglior video, <code>ba</code> = miglior audio, <code>b</code> = miglior file unico, <code>/</code> = alternativa.
+          </p>
+        </details>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Formati salvati</h2>
+      <div class="fmts" id="fmtList"></div>
+    </div>
+  </section>
+
+  <!-- =============================== LOG =============================== -->
+  <section class="page" id="page-log" hidden>
+    <h1 class="ptitle">Log</h1>
+    <div class="card">
+      <div class="row toolbar logbar" style="margin-bottom:12px">
+        <div class="filters row scrollx" id="logFilters">
+          <button class="small active" data-l="all">Tutto</button>
+          <button class="small" data-l="warn">Avvisi ed errori</button>
+          <button class="small" data-l="error">Solo errori</button>
+        </div>
+        <input type="text" id="logSearch" placeholder="Cerca…">
+        <span class="spacer"></span>
+        <label class="hint" style="display:flex; gap:6px; align-items:center; cursor:pointer"
+          title="Mostra l'avanzamento di ogni singolo file (percentuale, dimensione, velocità, frammenti, formato) e le righe [debug] di yt-dlp">
+          <input type="checkbox" id="logDetail"> Dettagliato</label>
+        <label class="hint" style="display:flex; gap:6px; align-items:center; cursor:pointer">
+          <input type="checkbox" id="logFollow" checked> Scorri automaticamente</label>
+        <button class="small" onclick="exportLogs()">Esporta .txt</button>
+        <button class="small danger" onclick="clearLogs()">Svuota</button>
+      </div>
+      <div class="logbox" id="logList"></div>
+      <p class="hint" style="margin-bottom:0">Download, anteprime, aggiornamenti e modifiche alle impostazioni, con l'output completo di yt-dlp.
+        Il registro tiene le ultime <span id="logLimit">3000</span> righe in memoria e si azzera al riavvio del container;
+        avvisi ed errori finiscono anche in <code>docker compose logs</code>.
+        Con <b>Dettagliato</b> ogni riga mostra anche il livello (INFO/WARNING/ERROR) e id, URL e percentuale del download;
+        in più compaiono l'avanzamento ogni secondo e le righe <code>[debug]</code> di yt-dlp (tenute a parte, altre 3000 righe).</p>
+    </div>
+  </section>
+
+  <!-- =============================== IMPOSTAZIONI =============================== -->
+  <section class="page" id="page-impostazioni" hidden>
+    <h1 class="ptitle">Impostazioni</h1>
+    <div class="card">
+      <h2>Impostazioni globali</h2>
+      <form onsubmit="saveSettings(event)" style="display:grid; gap:14px">
+        <label class="f">Template nome file (OUTPUT_TEMPLATE)
+          <div class="row" style="flex-wrap:nowrap">
+            <input type="text" id="set_template" class="mono">
+            <button type="button" onclick="$('set_template').value = CFG.default_output_template">Predefinito</button>
+          </div>
+        </label>
+        <div>
+          <div class="hint" style="margin-bottom:6px">Esempi (clicca per usarli):</div>
+          <div class="examples" id="tplExamples"></div>
+          <p class="hint">
+            Puoi usare <code>/</code> per creare sottocartelle. Campi utili: <code>%(title)s</code> <code>%(id)s</code>
+            <code>%(ext)s</code> <code>%(uploader)s</code> <code>%(upload_date>%Y-%m-%d)s</code>
+            <code>%(playlist_title)s</code> <code>%(playlist_index)03d</code> ·
+            <a href="https://github.com/yt-dlp/yt-dlp#output-template" target="_blank" rel="noreferrer">tutti i campi</a>
+          </p>
+        </div>
+        <label class="f">Sottocartella predefinita
+          <input type="text" id="set_subdir" placeholder="vuoto = cartella download principale (es. Video/YouTube)">
+          <span class="hint">Relativa alla cartella download. Si può cambiare per il singolo download nelle opzioni avanzate.</span>
+        </label>
+        <label class="f">Download simultanei (MAX_CONCURRENT)
+          <div class="row" style="flex-wrap:nowrap">
+            <input type="number" id="set_concurrent" min="1" step="1" required style="max-width:120px">
+            <button type="button" onclick="$('set_concurrent').value = CFG.default_max_concurrent">Predefinito</button>
+          </div>
+          <span class="hint">Ha effetto subito: se lo abbassi, i download già in corso finiscono normalmente.</span>
+        </label>
+        <label class="f" id="setExtraWrap">Argomenti extra yt-dlp globali (applicati a ogni download)
+          <textarea id="set_extra" style="min-height:70px" placeholder="es. --limit-rate 10M --sponsorblock-remove sponsor --windows-filenames"></textarea>
+        </label>
+        <p class="hint" style="margin:0">
+          Ordine di applicazione: <b>globali</b> → <b>formato scelto</b> → <b>opzioni del singolo download</b>
+          (in caso di conflitto vince l'ultima).
+        </p>
+        <div class="row">
+          <button class="primary" type="submit">Salva impostazioni</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Informazioni</h2>
+      <dl class="kv" id="infoList"></dl>
+      <p class="hint">Questi valori si cambiano dalle variabili d'ambiente del container. Metti <code>cookies.txt</code> o
+        <code>yt-dlp.conf</code> nella cartella <code>/config</code> per usarli.</p>
+    </div>
+  </section>
+</main></div>
+
+<!-- =============================== DIALOG =============================== -->
+<dialog id="dlgLog">
+  <div class="dh"><h3 id="logTitle">Log</h3><button onclick="dlgLog.close()">Chiudi</button></div>
+  <div class="db"><pre class="log" id="logBody"></pre></div>
+</dialog>
+
+<dialog id="dlgPrev">
+  <div class="dh"><h3>Anteprima download</h3>
+    <button class="primary" id="btnPrevDl" onclick="downloadFromPreview()">Scarica</button>
+    <button onclick="dlgPrev.close()">Chiudi</button></div>
+
+  <div class="db" id="prevBody"></div>
+</dialog>
+
+<dialog id="dlgUpd">
+  <div class="dh"><h3>Aggiornamento yt-dlp</h3><button onclick="dlgUpd.close()">Chiudi</button></div>
+  <div class="db">
+    <div class="upd-info" id="updInfo"></div>
+    <div class="upd-bar">
+      <label for="channel">Canale</label>
+      <select id="channel">
+        <option value="stable">Stabile</option>
+        <option value="nightly">Nightly (più aggiornata)</option>
+      </select>
+      <span class="spacer"></span>
+      <button onclick="loadVersion(true).then(renderUpdInfo)">Controlla</button>
+      <button class="primary" id="btnDoUpdate" onclick="doUpdate()">Aggiorna ora</button>
+    </div>
+    <pre class="log" id="updLog" hidden></pre>
+  </div>
+</dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const FIELDS = ["preset","format","template","extra_args","playlist","embed_metadata","embed_thumbnail","embed_subs"];
+const ACTIVE = ["queued","running","postprocessing"];
+let CFG = {}, VER = {}, JOBS = [], FILTER = "all", lastJson = "";
+let JOB_VIEW = localStorage.getItem("ytdlp-job-view") === "thumbs" ? "thumbs" : "list";
+
+async function api(path, opts = {}) {
+  const r = await fetch("api/" + path, {
+    headers: { "Content-Type": "application/json" }, cache: "no-store", ...opts,
+  });
+  let data = null;
+  try { data = await r.json(); } catch {}
+  if (!r.ok) {
+    let d = data && data.detail;
+    if (Array.isArray(d)) d = d.map(x => x.msg).join("; ");
+    throw new Error(d || ("HTTP " + r.status));
+  }
+  return data;
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function toast(msg, err = false) {
+  const t = document.createElement("div");
+  t.className = "toast" + (err ? " e" : ""); t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), err ? 6000 : 3000);
+}
+function fmtBytes(b) {
+  if (b == null) return "";
+  const u = ["B","KB","MB","GB","TB"]; let i = 0;
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  return b.toFixed(i ? 1 : 0) + " " + u[i];
+}
+function fmtEta(s) {
+  if (s == null) return "";
+  s = Math.round(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0");
+}
+function shq(s) { return /^[\w@%+=:,./\-\[\]*<>=|^$]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'"; }
+const STATUS = { queued:"In coda", running:"In download", postprocessing:"Elaborazione", done:"Completato", error:"Errore", cancelled:"Annullato" };
+
+// ---------- navigazione ----------
+const PAGES = ["download", "formati", "log", "impostazioni"];
+let CUR_PAGE = "download";
+function showPage() {
+  let p = location.hash.replace("#", "");
+  if (!PAGES.includes(p)) p = "download";
+  CUR_PAGE = p;
+  for (const x of PAGES) $("page-" + x).hidden = x !== p;
+  for (const a of document.querySelectorAll(".nav a")) a.classList.toggle("active", a.dataset.page === p);
+  if (p === "impostazioni") renderSettings();
+  if (p === "log") { renderLogs(LOGS, true); markLogsSeen(); }
+}
+window.addEventListener("hashchange", showPage);
+
+// ---------- config ----------
+async function loadConfig() {
+  CFG = await api("config");
+  renderPresetSelect();
+  $("template").placeholder = CFG.output_template;
+  $("subdir").placeholder = CFG.default_subdir || "es. Musica/Playlist";
+  for (const id of ["extraWrap", "cfExtraWrap", "setExtraWrap"]) $(id).hidden = !CFG.allow_extra_args;
+}
+function presetLabel(opts) {
+  if (opts.custom) return "🎚 " + opts.custom.name;
+  return CFG.presets?.[opts.preset] || opts.preset;
+}
+function renderPresetSelect() {
+  const sel = $("preset"), cur = sel.value;
+  const base = Object.entries(CFG.presets).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+  const mine = (CFG.custom_formats || []).map(c => `<option value="c:${c.id}">${esc(c.name)}</option>`).join("");
+  sel.innerHTML = `<optgroup label="Predefiniti">${base}</optgroup>` +
+    (mine ? `<optgroup label="I miei formati">${mine}</optgroup>` : "");
+  if (cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
+  else if (!sel.value) sel.value = "best";
+  toggleCustom();
+}
+
+// ---------- form download ----------
+function toggleCustom() { $("customWrap").hidden = $("preset").value !== "custom"; }
+function saveForm() {
+  const o = {};
+  for (const f of FIELDS) { const el = $(f); o[f] = el.type === "checkbox" ? el.checked : el.value; }
+  localStorage.setItem("ytdlp-form", JSON.stringify(o));
+  return o;
+}
+function restoreForm() {
+  try {
+    const o = JSON.parse(localStorage.getItem("ytdlp-form") || "{}");
+    for (const f of FIELDS) if (f in o) { const el = $(f); if (el.type === "checkbox") el.checked = o[f]; else el.value = o[f]; }
+  } catch {}
+  if (!$("preset").value) $("preset").value = "best";
+  toggleCustom();
+}
+function formBody() {
+  // la sottocartella vale solo per questo invio: non viene ricordata nel form
+  const body = { urls: $("urls").value, subdir: $("subdir").value, ...saveForm() };
+  if (!CFG.allow_extra_args) body.extra_args = "";
+  return body;
+}
+async function addJobs(body) {
+  const r = await api("jobs", { method: "POST", body: JSON.stringify(body) });
+  $("urls").value = ""; $("subdir").value = "";
+  toast(r.created.length === 1 ? "Download aggiunto" : r.created.length + " download aggiunti");
+  refreshJobs();
+}
+async function submitJobs(e) {
+  e.preventDefault();
+  $("btnAdd").disabled = true;
+  try { await addJobs(formBody()); }
+  catch (err) { toast(err.message, true); }
+  finally { $("btnAdd").disabled = false; }
+}
+
+// ---------- anteprima ----------
+let PREV_BODY = null;
+function fmtDate(d) { return d && d.length === 8 ? `${d.slice(6)}/${d.slice(4,6)}/${d.slice(0,4)}` : ""; }
+function fmtCodec(f) {
+  const v = f.vcodec && f.vcodec !== "none", a = f.acodec && f.acodec !== "none";
+  const parts = [];
+  if (v) parts.push(`🎬 ${f.resolution || ""}${f.fps ? " " + Math.round(f.fps) + "fps" : ""} ${f.vcodec}`);
+  if (a) parts.push(`🔊 ${f.acodec}${f.abr ? " " + Math.round(f.abr) + "k" : ""}`);
+  if (!v && !a) parts.push(f.resolution || f.note || "");
+  return `${esc(parts.join(" · "))} <span class="hint">[${esc(f.id)} · ${esc(f.ext)}${f.size ? " · " + fmtBytes(f.size) : ""}]</span>`;
+}
+function renderPreview(r) {
+  if (!r.ok) return `<div class="pv noimg"><div>
+      <div class="t">${esc(r.url)}</div>
+      <div class="err" style="margin-top:6px">❌ ${esc(r.error || "Errore sconosciuto")}</div></div></div>`;
+  const warn = (r.warnings || []).map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join("");
+  const presetName = esc(PREV_BODY.preset.startsWith("c:")
+    ? (CFG.custom_formats.find(c => "c:" + c.id === PREV_BODY.preset)?.name || "") : CFG.presets[PREV_BODY.preset]);
+  if (r.type === "playlist") {
+    const n = r.entries.length;
+    return `<div class="pv noimg"><div>
+      <div class="t">📃 ${esc(r.title || "Playlist")}</div>
+      <dl>
+        ${r.uploader ? `<dt>Canale</dt><dd>${esc(r.uploader)}</dd>` : ""}
+        <dt>Elementi</dt><dd><b>${r.count ?? n}</b> verranno scaricati con il formato "${presetName}"</dd>
+        <dt>Sito</dt><dd>${esc(r.extractor || "")}</dd>
+      </dl>
+      <ol>${r.entries.map(e => `<li>${esc(e.title)}${e.duration ? ` <span class="hint">(${fmtEta(e.duration)})</span>` : ""}</li>`).join("")}</ol>
+      ${r.count > n ? `<div class="hint">… e altri ${r.count - n}</div>` : ""}
+      ${warn}</div></div>`;
+  }
+  return `<div class="pv ${r.thumbnail ? "" : "noimg"}">
+    ${r.thumbnail ? `<img src="${esc(r.thumbnail)}" alt="" referrerpolicy="no-referrer" loading="lazy">` : ""}
+    <div>
+      <div class="t">${esc(r.title || r.url)}</div>
+      <dl>
+        ${r.uploader ? `<dt>Canale</dt><dd>${esc(r.uploader)}</dd>` : ""}
+        ${r.duration ? `<dt>Durata</dt><dd>${fmtEta(r.duration)}</dd>` : ""}
+        ${r.upload_date ? `<dt>Pubblicato</dt><dd>${fmtDate(r.upload_date)}</dd>` : ""}
+        ${r.is_live ? `<dt>Live</dt><dd>🔴 Diretta in corso</dd>` : ""}
+        <dt>Preset</dt><dd>${presetName}</dd>
+        <dt>Formato</dt><dd>${(r.selected || []).map(fmtCodec).join("<br>")}</dd>
+        <dt>Dimensione</dt><dd>${r.size ? "≈ " + fmtBytes(r.size) : "non nota"}</dd>
+        <dt>File</dt><dd class="fn">${esc(r.filename || "?")}</dd>
+      </dl>
+      ${warn}
+    </div></div>`;
+}
+async function previewJobs() {
+  if (!$("urls").value.trim()) { toast("Inserisci almeno un URL", true); $("urls").focus(); return; }
+  PREV_BODY = formBody();
+  $("prevBody").innerHTML = '<div class="loading">⏳ Analisi in corso… (può richiedere qualche secondo)</div>';
+  $("btnPrevDl").disabled = true;
+  $("dlgPrev").showModal();
+  $("btnPreview").disabled = true;
+  try {
+    const r = await api("preview", { method: "POST", body: JSON.stringify(PREV_BODY) });
+    $("prevBody").innerHTML = r.results.map(renderPreview).join("");
+    $("btnPrevDl").disabled = !r.results.some(x => x.ok);
+  } catch (e) {
+    $("prevBody").innerHTML = `<div class="err">❌ ${esc(e.message)}</div>`;
+  } finally { $("btnPreview").disabled = false; }
+}
+async function downloadFromPreview() {
+  if (!PREV_BODY) return;
+  $("btnPrevDl").disabled = true;
+  try { await addJobs(PREV_BODY); $("dlgPrev").close(); }
+  catch (e) { toast(e.message, true); $("btnPrevDl").disabled = false; }
+}
+
+// ---------- lista download ----------
+function matches(j) {
+  if (FILTER === "active") return ACTIVE.includes(j.status);
+  if (FILTER === "done") return j.status === "done";
+  if (FILTER === "error") return j.status === "error" || j.status === "cancelled";
+  return true;
+}
+function renderJobs() {
+  const nActive = JOBS.filter(j => ACTIVE.includes(j.status)).length;
+  $("activeCount").hidden = !nActive; $("activeCount").textContent = nActive;
+  const list = JOBS.filter(matches);
+  if (!list.length) { $("jobs").innerHTML = '<div class="empty">Nessun download</div>'; return; }
+  $("jobs").innerHTML = list.map(j => {
+    const active = ACTIVE.includes(j.status);
+    const pct = j.status === "done" ? 100 : (j.percent ?? 0);
+    const barCls = j.status === "postprocessing" ? "pp" : j.status === "done" ? "done" : j.status === "error" ? "err" : "";
+    const meta = [];
+    if (j.item && j.items) meta.push(`Elemento ${j.item}/${j.items}`);
+    if (j.percent != null && j.status === "running") meta.push(j.percent.toFixed(1) + "%");
+    if (j.total) meta.push((j.downloaded != null && j.status === "running" ? fmtBytes(j.downloaded) + " / " : "") + fmtBytes(j.total));
+    if (j.speed) meta.push(fmtBytes(j.speed) + "/s");
+    if (j.eta != null && j.status === "running") meta.push("ETA " + fmtEta(j.eta));
+    meta.push(presetLabel(j.opts));
+    if (j.opts.subdir) meta.push("📁 " + j.opts.subdir);
+    const files = (j.files || []).map((f, i) =>
+      `<a href="api/jobs/${j.id}/files/${i}" download>⬇ ${esc(f)}</a>`).join("");
+    const thumb = JOB_VIEW !== "thumbs" ? ""
+      : j.thumbnail ? `<img class="thumb" src="${esc(j.thumbnail)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="thumbFallback(this)">`
+      : `<div class="thumb">🎞</div>`;
+    return `<div class="job">
+      ${thumb}
+      <div class="jbody">
+      <div class="top">
+        <div style="flex:1;min-width:0">
+          <div class="title">${esc(j.title || j.url)}</div>
+          ${j.title ? `<div class="url"><a href="${esc(j.url)}" target="_blank" rel="noreferrer">${esc(j.url)}</a></div>` : ""}
+        </div>
+        <span class="chip s-${j.status}">${STATUS[j.status] || j.status}</span>
+      </div>
+      ${active || j.status === "done" ? `<div class="bar ${barCls}"><div style="width:${j.status === "postprocessing" ? 100 : pct}%"></div></div>` : ""}
+      <div class="meta">${meta.map(m => `<span>${esc(m)}</span>`).join("")}</div>
+      ${j.error ? `<div class="err">${esc(j.error)}</div>` : ""}
+      ${files ? `<div class="files">${files}</div>` : ""}
+      <div class="actions">
+        ${active ? `<button class="small" onclick="act('${j.id}','cancel')">Annulla</button>` : ""}
+        ${!active ? `<button class="small" onclick="act('${j.id}','retry')">Riprova</button>` : ""}
+        <button class="small" onclick="showLog('${j.id}')">Log</button>
+        ${!active ? `<button class="small" onclick="removeJob('${j.id}')" title="${j.status === "done"
+          ? "Rimuove dalla lista (il file scaricato resta)"
+          : "Rimuove dalla lista ed elimina i file parziali (.part, copertina…)"}">Rimuovi</button>` : ""}
+      </div>
+      </div>
+    </div>`;
+  }).join("");
+}
+async function refreshJobs() {
+  try {
+    const r = await api("jobs");
+    // l'aggiornamento (anche quello automatico all'avvio) è iniziato o finito: aggiorna subito il pulsante
+    if (!!r.updating !== !!VER.updating && !VER_LOADING) loadVersion();
+    const s = JSON.stringify(r.jobs);
+    if (s !== lastJson) { lastJson = s; JOBS = r.jobs; renderJobs(); }
+  } catch (e) { /* rete momentaneamente non disponibile */ }
+}
+async function act(id, what) {
+  try { await api(`jobs/${id}/${what}`, { method: "POST" }); refreshJobs(); }
+  catch (e) { toast(e.message, true); }
+}
+function toastRemoved(r) {
+  const n = (r.removed_files || []).length;
+  if (n) toast(n === 1 ? "Eliminato 1 file parziale" : `Eliminati ${n} file parziali`);
+}
+async function removeJob(id) {
+  try { toastRemoved(await api(`jobs/${id}`, { method: "DELETE" })); refreshJobs(); }
+  catch (e) { toast(e.message, true); }
+}
+// il pulsante "Rimuovi" agisce su ciò che il filtro mostra
+const CLEAR = {
+  all:   { label: "Rimuovi terminati", title: "Rimuove completati, errori e annullati (i file scaricati restano, quelli parziali vengono eliminati)" },
+  done:  { label: "Rimuovi completati", title: "Rimuove i completati dalla lista (i file scaricati restano)" },
+  error: { label: "Rimuovi errori", title: "Rimuove errori e annullati ed elimina i file parziali" },
+};
+function updateClearBtn() {
+  const c = CLEAR[FILTER], b = $("btnClear");
+  b.hidden = !c;
+  if (c) { b.textContent = c.label; b.title = c.title; }
+}
+async function clearJobs() {
+  if (!CLEAR[FILTER]) return;
+  try { toastRemoved(await api("jobs/clear?kind=" + FILTER, { method: "POST" })); refreshJobs(); }
+  catch (e) { toast(e.message, true); }
+}
+let logTimer = null;
+async function showLog(id) {
+  const load = async () => {
+    try {
+      const j = await api("jobs/" + id);
+      $("logTitle").textContent = j.title || j.url;
+      const pre = $("logBody"), atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+      pre.textContent = (j.log || []).join("\n") || "(nessun output)";
+      if (atBottom) pre.scrollTop = pre.scrollHeight;
+      if (!ACTIVE.includes(j.status)) { clearInterval(logTimer); logTimer = null; }
+    } catch (e) { clearInterval(logTimer); }
+  };
+  $("logBody").textContent = "";
+  $("dlgLog").showModal();
+  await load(); $("logBody").scrollTop = 1e9;
+  clearInterval(logTimer); logTimer = setInterval(load, 1500);
+}
+$("dlgLog").addEventListener("close", () => { clearInterval(logTimer); logTimer = null; });
+$("filters").addEventListener("change", (e) => {
+  FILTER = e.target.value;
+  updateClearBtn();
+  renderJobs();
+});
+function thumbFallback(img) {
+  const d = document.createElement("div"); d.className = "thumb"; d.textContent = "🎞";
+  img.replaceWith(d);
+}
+function applyJobView() {
+  for (const x of $("jobView").children) x.classList.toggle("active", x.dataset.v === JOB_VIEW);
+  $("jobs").classList.toggle("thumbs", JOB_VIEW === "thumbs");
+}
+applyJobView();
+$("jobView").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  JOB_VIEW = b.dataset.v;
+  localStorage.setItem("ytdlp-job-view", JOB_VIEW);
+  applyJobView(); renderJobs();
+});
+
+// ---------- formati personalizzati ----------
+const CF = ["name","format","sort","merge","audio_format","extra_args"];
+const FMT_EXAMPLES = [
+  { name: "Video max 1440p", format: "bv*[height<=1440]+ba/b[height<=1440]" },
+  { name: "Video 4K", format: "bv*[height<=2160]+ba/b", merge: "mkv" },
+  { name: "MP4 piccolo (480p)", sort: "res:480,vcodec:h264,acodec:aac", merge: "mp4" },
+  { name: "Video senza audio", format: "bv*" },
+  { name: "Audio FLAC", format: "ba/b", audio_format: "flac" },
+  { name: "Audio originale (nessuna conversione)", format: "ba/b", audio_format: "best" },
+  { name: "Senza sponsor", merge: "mp4", extra_args: "--sponsorblock-remove sponsor,selfpromo" },
+];
+let EDITING = null;
+function cfValues() { const o = {}; for (const k of CF) o[k] = $("cf_" + k).value.trim(); return o; }
+function cfArgs(c) {
+  const a = [];
+  if (c.format) a.push("-f", c.format);
+  if (c.sort) a.push("-S", c.sort);
+  if (c.merge) { a.push("--merge-output-format", c.merge); if (!c.merge.includes("/")) a.push("--remux-video", c.merge); }
+  if (c.audio_format) a.push("-x", "--audio-format", c.audio_format, "--audio-quality", "0");
+  const s = a.map(shq).join(" ");
+  return (s + (c.extra_args && CFG.allow_extra_args ? " " + c.extra_args : "")).trim();
+}
+function updCfCmd() { $("cfCmd").textContent = "yt-dlp " + (cfArgs(cfValues()) || "(nessuna opzione)"); }
+function fillFormat(c) {
+  for (const k of CF) $("cf_" + k).value = c[k] || "";
+  updCfCmd();
+}
+function resetFormatForm() {
+  EDITING = null; fillFormat({});
+  $("fmtFormTitle").textContent = "Nuovo formato";
+  $("btnFmtSave").textContent = "Salva formato";
+  $("btnFmtCancel").hidden = true;
+  renderFormats();
+}
+function editFormat(id) {
+  const c = CFG.custom_formats.find(x => x.id === id); if (!c) return;
+  EDITING = id; fillFormat(c);
+  $("fmtFormTitle").textContent = "Modifica formato: " + c.name;
+  $("btnFmtSave").textContent = "Salva modifiche";
+  $("btnFmtCancel").hidden = false;
+  renderFormats();
+  $("cf_name").focus(); window.scrollTo({ top: 0, behavior: "smooth" });
+}
+async function saveFormat(e) {
+  e.preventDefault();
+  try {
+    const body = JSON.stringify(cfValues());
+    if (EDITING) await api("formats/" + EDITING, { method: "PUT", body });
+    else await api("formats", { method: "POST", body });
+    toast(EDITING ? "Formato aggiornato" : "Formato salvato");
+    await loadConfig(); resetFormatForm();
+  } catch (err) { toast(err.message, true); }
+}
+async function deleteFormat(id) {
+  const c = CFG.custom_formats.find(x => x.id === id);
+  if (!confirm(`Eliminare il formato "${c?.name}"?`)) return;
+  try {
+    await api("formats/" + id, { method: "DELETE" });
+    if (EDITING === id) resetFormatForm();
+    await loadConfig(); renderFormats();
+  } catch (err) { toast(err.message, true); }
+}
+async function moveFormat(id, dir) {
+  try { await api(`formats/${id}/move?direction=${dir}`, { method: "POST" }); await loadConfig(); renderFormats(); }
+  catch (err) { toast(err.message, true); }
+}
+function useFormat(id) {
+  $("preset").value = "c:" + id; toggleCustom(); saveForm();
+  location.hash = "#download"; $("urls").focus();
+}
+function renderFormats() {
+  const list = CFG.custom_formats || [];
+  if (!list.length) { $("fmtList").innerHTML = '<div class="empty">Nessun formato salvato. Creane uno qui sopra: comparirà nella tendina "Formato" della pagina Download.</div>'; return; }
+  $("fmtList").innerHTML = list.map((c, i) => `
+    <div class="fmt ${EDITING === c.id ? "editing" : ""}">
+      <div class="row fmthead">
+        <span class="name">🎚 ${esc(c.name)}</span>
+        <button class="small" onclick="moveFormat('${c.id}',-1)" ${i === 0 ? "disabled" : ""} title="Su">↑</button>
+        <button class="small" onclick="moveFormat('${c.id}',1)" ${i === list.length - 1 ? "disabled" : ""} title="Giù">↓</button>
+        <button class="small" onclick="useFormat('${c.id}')">Usa</button>
+        <button class="small" onclick="editFormat('${c.id}')">Modifica</button>
+        <button class="small danger" onclick="deleteFormat('${c.id}')">Elimina</button>
+      </div>
+      <div class="cmd">yt-dlp ${esc(cfArgs(c))}</div>
+    </div>`).join("");
+}
+
+// ---------- impostazioni ----------
+const TPL_EXAMPLES = [
+  "%(title)s [%(id)s].%(ext)s",
+  "%(title)s.%(ext)s",
+  "%(uploader)s/%(title)s.%(ext)s",
+  "%(uploader)s/%(upload_date>%Y-%m-%d)s - %(title)s.%(ext)s",
+  "%(playlist_title)s/%(playlist_index)03d - %(title)s.%(ext)s",
+];
+function renderSettings() {
+  $("set_template").value = CFG.output_template || "";
+  $("set_extra").value = CFG.global_extra_args || "";
+  $("set_subdir").value = CFG.default_subdir || "";
+  $("set_concurrent").value = CFG.max_concurrent;
+  $("set_concurrent").max = CFG.max_concurrent_limit;
+  const yes = "✅ presente", no = "non presente";
+  $("infoList").innerHTML = [
+    ["Template predefinito (env)", `<code>${esc(CFG.default_output_template)}</code>`],
+    ["Download simultanei predefiniti (env)", CFG.default_max_concurrent],
+    ["Aggiornamento automatico all'avvio", CFG.auto_update ? "sì" : "no"],
+    ["Canale yt-dlp", CFG.channel === "nightly" ? "nightly" : "stabile"],
+    ["Argomenti extra", CFG.allow_extra_args ? "consentiti" : "disabilitati (ALLOW_EXTRA_ARGS=false)"],
+    ["/config/cookies.txt", CFG.cookies ? yes : no],
+    ["/config/yt-dlp.conf", CFG.user_conf ? yes : no],
+  ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("");
+}
+async function saveSettings(e) {
+  e.preventDefault();
+  try {
+    await api("settings", { method: "PUT", body: JSON.stringify({
+      output_template: $("set_template").value, global_extra_args: CFG.allow_extra_args ? $("set_extra").value : "",
+      max_concurrent: parseInt($("set_concurrent").value, 10), default_subdir: $("set_subdir").value }) });
+    await loadConfig(); renderSettings();
+    toast("Impostazioni salvate");
+  } catch (err) { toast(err.message, true); }
+}
+
+// ---------- log ----------
+let LOGS = [], LOG_BOOT = "", LOG_MAX = 3000, LOG_LEVEL = "all";
+const LOG_LVL = { info: "INFO", success: "OK", warn: "AVVISO", error: "ERRORE" };
+function logSeen() { try { return JSON.parse(localStorage.getItem("ytdlp-log-seen")) || {}; } catch { return {}; } }
+function markLogsSeen() {
+  localStorage.setItem("ytdlp-log-seen", JSON.stringify({ boot: LOG_BOOT, seq: LOGS.at(-1)?.seq || 0 }));
+  updateLogBadge();
+}
+function updateLogBadge() {
+  const s = logSeen(), seen = s.boot === LOG_BOOT ? s.seq : 0;
+  const n = LOGS.filter(e => e.level === "error" && e.seq > seen).length;
+  $("logCount").hidden = !n; $("logCount").textContent = n > 99 ? "99+" : n;
+}
+function logMatches(e) {
+  if (LOG_LEVEL === "warn" && e.level !== "warn" && e.level !== "error") return false;
+  if (LOG_LEVEL === "error" && e.level !== "error") return false;
+  const q = $("logSearch").value.trim().toLowerCase();
+  return !q || (e.src + " " + e.msg + " " + Object.values(e.kv || {}).join(" ")).toLowerCase().includes(q);
+}
+// vista Dettagliato: livello INFO/WARNING/ERROR e campi chiave=valore (id, url, percentuale…) del download
+const LOG_KV_LVL = { info: "INFO", success: "INFO", warn: "WARNING", error: "ERROR" };
+function kvQuote(v) {
+  v = String(v);
+  return /[\s"=]/.test(v) || v === "" ? '"' + v.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n") + '"' : v;
+}
+function kvPairs(e) {
+  const p = [["time", new Date(e.ts * 1000).toISOString()], ["level", LOG_KV_LVL[e.level] || e.level], ["msg", e.msg]];
+  if (!e.kv) p.push(["src", e.src]);
+  for (const [k, v] of Object.entries(e.kv || {})) if (v !== null && v !== undefined && v !== "") p.push([k, v]);
+  return p;
+}
+function kvText(e) { return kvPairs(e).map(([k, v]) => `${k}=${kvQuote(v)}`).join(" "); }
+function logRow(e) {
+  const d = new Date(e.ts * 1000), row = document.createElement("div");
+  row.className = "lg " + e.level + (e.detail ? " detail" : "");
+  let msg = esc(e.msg);
+  if ($("logDetail").checked) {
+    const kv = Object.entries(e.kv || {}).filter(([, v]) => v !== null && v !== undefined && v !== "")
+      .map(([k, v]) => `<span class="k">${esc(k)}=</span>${esc(kvQuote(v))}`).join(" ");
+    msg = `<span class="lv">${LOG_KV_LVL[e.level] || e.level.toUpperCase()}</span>${msg}` +
+      (kv ? `<span class="kv">${kv}</span>` : "");
+  }
+  row.innerHTML = `<span class="t" title="${esc(d.toLocaleString("it-IT"))}">${d.toLocaleTimeString("it-IT")}</span>` +
+    `<span class="s" title="${esc(e.src)}">${esc(e.src)}</span><span class="m">${msg}</span>`;
+  return row;
+}
+function renderLogs(entries, reset = false) {
+  const box = $("logList");
+  if (reset) box.textContent = "";
+  else box.querySelector(".empty")?.remove();
+  const frag = document.createDocumentFragment();
+  for (const e of entries) if (logMatches(e)) frag.appendChild(logRow(e));
+  box.appendChild(frag);
+  while (box.childElementCount > LOG_MAX * 2) box.firstElementChild.remove();
+  if (!box.childElementCount) box.innerHTML = '<div class="empty">Nessuna riga</div>';
+  if ($("logFollow").checked) box.scrollTop = box.scrollHeight;
+}
+// righe normali e di dettaglio hanno ciascuna il proprio limite (come sul server)
+function trimLogs() {
+  if (LOGS.length <= LOG_MAX) return;
+  let n = 0, d = 0;
+  LOGS = LOGS.slice().reverse()
+    .filter(e => e.detail ? d++ < LOG_MAX : n++ < LOG_MAX).reverse();
+}
+let logBusy = false;
+async function pollLogs(force = false) {
+  if (logBusy && !force) return;
+  logBusy = true;
+  const detail = $("logDetail").checked;
+  let r;
+  try { r = await api(`logs?after=${LOGS.at(-1)?.seq || 0}&boot=${LOG_BOOT}${detail ? "&detail=1" : ""}`); }
+  catch { return; } finally { logBusy = false; }
+  if (detail !== $("logDetail").checked) return;  // interruttore cambiato durante la richiesta
+  const reset = r.boot !== LOG_BOOT;
+  if (reset) { LOGS = []; LOG_BOOT = r.boot; }
+  LOG_MAX = r.limit; $("logLimit").textContent = r.limit;
+  LOGS.push(...r.entries);
+  trimLogs();
+  if (CUR_PAGE === "log" && (reset || r.entries.length)) {
+    renderLogs(reset ? LOGS : r.entries, reset);
+    markLogsSeen();
+  } else updateLogBadge();
+}
+async function clearLogs() {
+  if (!confirm("Svuotare il registro?")) return;
+  try { await api("logs", { method: "DELETE" }); LOGS = []; renderLogs([], true); markLogsSeen(); }
+  catch (e) { toast(e.message, true); }
+}
+function exportLogs() {
+  const detail = $("logDetail").checked;
+  const txt = LOGS.filter(logMatches).map(e => detail ? kvText(e) :
+    `${new Date(e.ts * 1000).toLocaleString("it-IT")} [${LOG_LVL[e.level] || e.level}] ${e.src}: ${e.msg}`).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([txt + "\n"], { type: "text/plain" }));
+  a.download = `yt-dlp-webgui-log-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}.txt`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$("logFilters").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  LOG_LEVEL = b.dataset.l;
+  for (const x of $("logFilters").children) x.classList.toggle("active", x === b);
+  renderLogs(LOGS, true);
+});
+$("logSearch").addEventListener("input", () => renderLogs(LOGS, true));
+$("logDetail").checked = localStorage.getItem("ytdlp-log-detail") === "1";
+$("logDetail").addEventListener("change", () => {
+  localStorage.setItem("ytdlp-log-detail", $("logDetail").checked ? "1" : "0");
+  LOGS = []; LOG_BOOT = "";  // ricarica tutto il registro con o senza dettaglio
+  pollLogs(true);
+});
+$("logFollow").addEventListener("change", () => { if ($("logFollow").checked) $("logList").scrollTop = 1e9; });
+
+// ---------- versione / aggiornamento ----------
+let VER_LOADING = false;
+async function loadVersion(refresh = false) {
+  VER_LOADING = true;
+  try { VER = await api("version" + (refresh ? "?refresh=true" : "")); } catch { return; }
+  finally { VER_LOADING = false; }
+  const v = $("ver");
+  v.textContent = "yt-dlp " + (VER.installed || "?") + (VER.channel === "nightly" ? " (nightly)" : "");
+  v.classList.toggle("new", !!VER.update_available);
+  v.title = VER.update_available ? "Disponibile: " + VER.latest : "Aggiornato";
+  $("btnUpdate").className = VER.update_available ? "warn" : "";
+  $("btnUpdateLbl").textContent = $("btnUpdate").title = VER.updating ? "Aggiornamento…" : (VER.update_available ? "Aggiornamento disponibile" : "Aggiorna yt-dlp");
+}
+function renderUpdInfo() {
+  const status = VER.update_available
+    ? '<span style="color:var(--warn)">Aggiornamento disponibile</span>'
+    : (VER.latest ? '<span style="color:var(--ok)">Aggiornato</span>' : '<span style="color:var(--muted)">Sconosciuto</span>');
+  $("updInfo").innerHTML = `<dl class="kv">
+    <dt>Versione installata</dt><dd><b>${esc(VER.installed || "?")}</b></dd>
+    <dt>Ultima versione (${VER.channel === "nightly" ? "nightly" : "stabile"})</dt><dd><b>${esc(VER.latest || "non disponibile")}</b></dd>
+    <dt>Stato</dt><dd>${status}</dd>
+    <dt>Ultimo controllo</dt><dd>${VER.checked_at ? esc(new Date(VER.checked_at * 1000).toLocaleString("it-IT")) : "mai"}</dd></dl>`;
+  $("channel").value = VER.channel || "stable";
+}
+async function openUpdate() {
+  $("updLog").hidden = true;
+  renderUpdInfo();
+  $("dlgUpd").showModal();
+  await loadVersion(true); renderUpdInfo();
+}
+async function doUpdate() {
+  const btn = $("btnDoUpdate");
+  btn.disabled = true; btn.textContent = "Aggiornamento in corso…";
+  $("updLog").hidden = false; $("updLog").textContent = "Esecuzione di pip install -U yt-dlp…";
+  try {
+    const r = await api("update", { method: "POST", body: JSON.stringify({ channel: $("channel").value }) });
+    $("updLog").textContent = r.log;
+    $("updLog").scrollTop = 1e9;
+    toast(r.ok ? (r.before === r.after ? "yt-dlp è già aggiornato (" + r.after + ")" : "Aggiornato: " + r.before + " → " + r.after) : "Aggiornamento fallito", !r.ok);
+  } catch (e) { $("updLog").textContent = e.message; toast(e.message, true); }
+  finally {
+    btn.disabled = false; btn.textContent = "Aggiorna ora";
+    await loadVersion(); renderUpdInfo();
+    try { await loadConfig(); } catch {}
+  }
+}
+
+// ---------- init ----------
+(async function init() {
+  $("cf_merge").innerHTML = '<option value="">(automatico)</option>';
+  $("cf_audio_format").innerHTML = '<option value="">No, scarica il video</option>';
+  try { await loadConfig(); } catch (e) { toast("Errore di connessione: " + e.message, true); }
+  $("cf_merge").innerHTML += (CFG.merge_formats || []).map(m => `<option value="${m}">${m}${m.includes("/") ? " (mp4 se possibile)" : ""}</option>`).join("");
+  $("cf_audio_format").innerHTML += (CFG.audio_formats || []).map(a => `<option value="${a}">${a === "best" ? "Sì, formato originale" : "Sì, " + a.toUpperCase()}</option>`).join("");
+  $("examples").innerHTML = FMT_EXAMPLES.map((x, i) => `<button type="button" data-i="${i}">${esc(x.name)}</button>`).join("");
+  $("examples").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { fillFormat(FMT_EXAMPLES[b.dataset.i]); } });
+  const PF = CFG.preset_fields || {};
+  $("presetExamples").innerHTML = Object.entries(PF).map(([k, x]) => `<button type="button" data-k="${k}">⭐ ${esc(x.name)}</button>`).join("");
+  $("presetExamples").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    const x = PF[b.dataset.k];
+    fillFormat({ ...x, name: x.name + " (personalizzato)" });
+    $("cf_name").focus(); $("cf_name").select();
+  });
+  $("tplExamples").innerHTML = TPL_EXAMPLES.map(t => `<button type="button" class="mono">${esc(t)}</button>`).join("");
+  $("tplExamples").addEventListener("click", e => { const b = e.target.closest("button"); if (b) $("set_template").value = b.textContent; });
+  $("fmtForm").addEventListener("input", updCfCmd);
+  updCfCmd();
+  restoreForm(); renderFormats(); showPage();
+  refreshJobs(); loadVersion(); pollLogs();
+  setInterval(refreshJobs, 1500);
+  setInterval(pollLogs, 1500);
+  // legge solo il valore salvato dal server (nessuna richiesta a PyPI):
+  // il controllo vero avviene una volta al giorno lato server
+  setInterval(loadVersion, 30 * 60 * 1000);
+})();
+</script>
+</body>
+</html>
