@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import glob
+import itertools
 import json
 import os
 import re
@@ -25,6 +26,8 @@ from typing import Optional
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
+
+import jav  # risolutore dei link jav.guru (app/jav.py)
 
 
 # --------------------------------------------------------------------------- #
@@ -352,11 +355,12 @@ def _num(v: str) -> Optional[float]:
         return None
 
 
-def build_command(job: Job, files_txt: Path) -> list[str]:
+def build_command(job: Job, files_txt: Path, media: Optional[dict] = None) -> list[str]:
+    """`media`: flusso risolto da jav.resolve (link jav.guru): si scarica quello."""
     cmd = [str(YTDLP_BIN), "--newline", "--progress", "--no-colors",
            "--progress-template", PROGRESS_TEMPLATE,
            "--print-to-file", "after_move:filepath", str(files_txt), "--verbose"]
-    return cmd + common_args(job.opts) + ["--", job.url]
+    return cmd + common_args(job.opts, media) + ["--", media["url"] if media else job.url]
 
 
 def _size(n: Optional[float]) -> str:
@@ -404,7 +408,7 @@ def log_progress(job: Job, status: str, frag: Optional[float], nfrag: Optional[f
     log("progress", "info", job.src, job=job, detail=True, kv=kv)
 
 
-def common_args(o: dict) -> list[str]:
+def common_args(o: dict, media: Optional[dict] = None) -> list[str]:
     """Opzioni condivise da download e anteprima."""
     preset = resolve_preset(o)
     out_dir = DOWNLOAD_DIR / o.get("subdir", "") if o.get("subdir") else DOWNLOAD_DIR
@@ -429,6 +433,8 @@ def common_args(o: dict) -> list[str]:
         cmd.append("--embed-thumbnail")
     if o.get("embed_subs") and not preset["audio"]:
         cmd += ["--embed-subs", "--sub-langs", SUB_LANGS]
+    if media:  # header dell'host di streaming e titolo da jav.guru
+        cmd += jav.ytdlp_args(media)
 
     if o.get("extra_args") and ALLOW_EXTRA_ARGS:
         cmd += shlex.split(o["extra_args"])
@@ -537,29 +543,82 @@ def cleanup_leftovers(job: Job, keep: set[str]) -> list[str]:
     return removed
 
 
-async def run_job(job: Job) -> None:
-    TMP_DIR.mkdir(parents=True, exist_ok=True)
-    files_txt = TMP_DIR / f"{job.id}.files"
-    files_txt.unlink(missing_ok=True)
-    try:
-        if job.opts.get("subdir"):
-            (DOWNLOAD_DIR / job.opts["subdir"]).mkdir(parents=True, exist_ok=True)
-        cmd = build_command(job, files_txt)
-    except Exception as e:
-        job.status, job.error, job.finished = "error", str(e), time.time()
-        log(f"Impossibile avviare il download: {e}", "error", job.src, job=job)
-        schedule_save()
-        return
+def _fs_title(t: str) -> str:
+    """Il titolo come lo scrive yt-dlp nel nome del file (sanitize_filename, non restricted)."""
+    return "".join({"/": "\u29f8", "\\": "\u29f9"}.get(c, chr(ord(c) + 0xfee0)) if c in '"*:<>?|/\\'
+                   else c for c in t if ord(c) >= 32)
 
-    job.status = "running"
-    job.started = time.time()
-    job.error = None
+
+def jav_unique_title(job: Job, title: str) -> str:
+    """Se nella cartella di destinazione c'è già un file con questo titolo (anche
+    parziale, di un altro download) o un altro download in corso lo sta usando,
+    aggiunge " (1)", " (2)"… così i due download non si mescolano."""
+    o = job.opts
+    out_dir = DOWNLOAD_DIR / o["subdir"] if o.get("subdir") else DOWNLOAD_DIR
+    tpl_dirs = Path(o.get("template") or effective_template()).parent.parts
+    static = list(itertools.takewhile(lambda p: "%(" not in p, tpl_dirs))
+    base = out_dir.joinpath(*static)
+    own = set(job.temp_files)  # i .part di questo stesso download (Riprova) non contano
+    names: list[str] = []
+    try:
+        for p in (base.rglob("*") if len(static) < len(tpl_dirs) else base.iterdir()):
+            try:
+                if p.is_file() and str(p.resolve().relative_to(DOWNLOAD_DIR)) not in own:
+                    names.append(p.name)
+            except (ValueError, OSError):
+                continue
+    except OSError:  # cartella non ancora creata
+        pass
+    busy = {j.opts.get("jav_title") for j in JOBS.values()
+            if j is not job and j.status in ("running", "postprocessing")
+            and j.opts.get("subdir") == o.get("subdir")}
+
+    def taken(t: str) -> bool:
+        # "Titolo.mp4", "Titolo [ID].mkv", "Titolo.f890.mp4.part"…
+        rx = re.compile(re.escape(_fs_title(t)) + r"(?: \[[^\]]*\])?\.[^ ]+")
+        return t in busy or any(rx.fullmatch(n) for n in names)
+
+    if not taken(title):
+        return title
+    n = 1
+    while taken(f"{title} ({n})"):
+        n += 1
+    return f"{title} ({n})"
+
+
+async def resolve_jav(job: Job, exclude: list[str]) -> dict:
+    """Trova il flusso di un link jav.guru (server scelto, poi gli altri se consentito)."""
+    o = job.opts
+    log("Ricerca del server di streaming su jav.guru…", "info", job.src, job=job)
+    try:
+        m = await asyncio.to_thread(jav.resolve, job.url, o.get("jav_server", ""),
+                                    o.get("jav_fallback", True), tuple(exclude))
+    except jav.JavError as e:
+        raise RuntimeError(f"jav.guru: {e}") from None
+    for a in m["attempts"]:
+        log(f"Server {a}", "warn", job.src, job=job)
+    if m.get("title"):
+        # il titolo scelto resta nelle opzioni: il cambio di server e Riprova
+        # riusano lo stesso nome (e riprendono dai .part)
+        if not o.get("jav_title"):
+            o["jav_title"] = jav_unique_title(job, m["title"])
+            if o["jav_title"] != m["title"]:
+                log(f"Esiste già un file con questo nome: salvo come \"{o['jav_title']}\"",
+                    "info", job.src, job=job)
+        m["title"] = job.title = o["jav_title"]
+    if m.get("thumbnail"):
+        job.thumbnail = m["thumbnail"]
+    msg = f"Server di streaming: {m['server']} ({m['host']})"
+    job.log.append(msg)
+    log(msg, "info", job.src, job=job)
+    return m
+
+
+async def exec_ytdlp(job: Job, cmd: list[str]) -> int:
     cmdline = "$ " + " ".join(shlex.quote(c) for c in cmd)
     job.log.append(cmdline)
-    log("Download avviato", "info", job.src, job=job)
     log(cmdline, "info", job.src, job=job, echo=False)
-    schedule_save()
-
+    job.error = None
     env = dict(os.environ, NO_COLOR="1", PYTHONUNBUFFERED="1")
     try:
         job.proc = await asyncio.create_subprocess_exec(
@@ -569,12 +628,59 @@ async def run_job(job: Job) -> None:
         assert job.proc.stdout
         async for raw in job.proc.stdout:
             handle_line(job, raw.decode("utf-8", "replace"))
-        rc = await job.proc.wait()
+        return await job.proc.wait()
     except Exception as e:
-        rc = -1
         job.error = f"Impossibile avviare yt-dlp: {e}"
+        return -1
     finally:
         job.proc = None
+
+
+async def run_job(job: Job) -> None:
+    TMP_DIR.mkdir(parents=True, exist_ok=True)
+    files_txt = TMP_DIR / f"{job.id}.files"
+    files_txt.unlink(missing_ok=True)
+    job.status = "running"
+    job.started = time.time()
+    job.error = None
+    log("Download avviato", "info", job.src, job=job)
+    schedule_save()
+
+    is_jav = jav.is_jav_url(job.url)
+    tried: list[str] = []  # server jav.guru su cui yt-dlp è fallito
+    last_err = ""
+    rc = -1
+    while True:
+        try:
+            if job.opts.get("subdir"):
+                (DOWNLOAD_DIR / job.opts["subdir"]).mkdir(parents=True, exist_ok=True)
+            media = await resolve_jav(job, tried) if is_jav else None
+            cmd = build_command(job, files_txt, media)
+        except Exception as e:
+            if job.cancel_requested:
+                break
+            err = str(e)
+            if tried:  # tutti i server provati: conta l'errore di yt-dlp, non "nessun altro server"
+                err = f"{last_err} (server provati: {', '.join(tried)})"
+            job.status, job.error, job.finished = "error", err, time.time()
+            log(f"Impossibile avviare il download: {e}", "error", job.src, job=job)
+            schedule_save()
+            return
+        if job.cancel_requested:  # annullato mentre si cercava il server
+            break
+        n_temp = len(job.temp_files)
+        rc = await exec_ytdlp(job, cmd)
+        # jav.guru: se yt-dlp fallisce prima di scrivere qualsiasi file (es. 403
+        # sul flusso) si prova il server successivo; a download iniziato no,
+        # per non mescolare file parziali di sorgenti diverse
+        if (media and rc != 0 and not job.cancel_requested and job.opts.get("jav_fallback", True)
+                and len(job.temp_files) == n_temp):
+            tried.append(media["server"])
+            last_err = job.error or f"yt-dlp terminato con codice {rc}"
+            log(f"Server {media['server']} non scaricabile ({last_err}): provo il successivo",
+                "warn", job.src, job=job)
+            continue
+        break
 
     try:
         for p in files_txt.read_text("utf-8").splitlines():
@@ -660,7 +766,10 @@ async def set_concurrency(n: Optional[int]) -> None:
 def enqueue(job: Job) -> None:
     JOBS[job.id] = job
     QUEUE.put_nowait(job.id)
-    log(f"Aggiunto alla coda ({resolve_preset(job.opts)['label']})", "info", job.src, job=job)
+    label = resolve_preset(job.opts)["label"]
+    if jav.is_jav_url(job.url):
+        label += f", server {job.opts.get('jav_server') or 'automatico'}"
+    log(f"Aggiunto alla coda ({label})", "info", job.src, job=job)
     schedule_save()
 
 
@@ -1021,6 +1130,10 @@ class NewJobs(BaseModel):
     embed_thumbnail: bool = True
     embed_subs: bool = False
     extra_args: str = ""
+    # solo per i link jav.guru: sigla del server ("SB", "VO"…; vuoto = il primo
+    # che funziona) e se passare agli altri server quando quello scelto fallisce
+    jav_server: str = ""
+    jav_fallback: bool = True
 
 
 def safe_subdir(s: str) -> str:
@@ -1062,6 +1175,9 @@ def validate_request(body: NewJobs) -> tuple[list[str], dict]:
         opts["subdir"] = safe_subdir(raw) if raw else SETTINGS.get("default_subdir", "")
     opts["format"] = body.format.strip()
     opts["template"] = body.template.strip()
+    opts["jav_server"] = body.jav_server.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9]{0,12}", opts["jav_server"]):
+        raise HTTPException(400, "Server di streaming non valido")
     if custom:
         opts["custom"] = dict(custom)  # copia: riprova/storico restano coerenti
     return urls, opts
@@ -1126,15 +1242,29 @@ def _read_first(p: Path) -> Optional[str]:
 
 async def preview_one(url: str, opts: dict) -> dict:
     TMP_DIR.mkdir(parents=True, exist_ok=True)
+    res: dict = {"url": url, "ok": False}
+    media = None
+    if jav.is_jav_url(url):
+        try:
+            media = await asyncio.to_thread(jav.resolve, url, opts.get("jav_server", ""),
+                                            opts.get("jav_fallback", True))
+        except jav.JavError as e:
+            res["error"] = f"jav.guru: {e}"
+            log(res["error"], "error", f"anteprima · {url}")
+            return res
     fn_txt = TMP_DIR / f"preview-{uuid.uuid4().hex[:10]}.txt"
     cmd = ([str(YTDLP_BIN), "--no-colors", "-J", "--flat-playlist",
             "--print-to-file", "filename", str(fn_txt)]
-           + common_args(opts) + ["--", url])
-    res: dict = {"url": url, "ok": False}
+           + common_args(opts, media) + ["--", media["url"] if media else url])
     try:
-        return await _preview_run(cmd, res, opts, fn_txt)
+        res = await _preview_run(cmd, res, opts, fn_txt)
     finally:
         fn_txt.unlink(missing_ok=True)
+    if media and res.get("ok"):
+        res["webpage_url"] = url
+        res["thumbnail"] = res.get("thumbnail") or media.get("thumbnail")
+        res["extractor"] = f"jav.guru · server {media['server']} ({media['host']})"
+    return res
 
 
 async def _preview_run(cmd: list[str], res: dict, opts: dict, fn_txt: Path) -> dict:
@@ -1213,6 +1343,36 @@ async def preview(body: NewJobs):
                         for u, r in zip(urls, results)]}
 
 
+# --------------------------------------------------------------------------- #
+# jav.guru: elenco dei server di streaming di ogni video (pagina JAV)
+# --------------------------------------------------------------------------- #
+class JavLookup(BaseModel):
+    urls: str
+
+
+@app.post("/api/jav/servers")
+async def jav_servers(body: JavLookup):
+    urls = list(dict.fromkeys(u.strip() for u in re.split(r"[\s,]+", body.urls) if u.strip()))
+    if not urls:
+        raise HTTPException(400, "Nessun URL inserito")
+    if len(urls) > PREVIEW_MAX_URLS:
+        raise HTTPException(400, f"Al massimo {PREVIEW_MAX_URLS} link alla volta")
+
+    async def one(u: str) -> dict:
+        if not jav.is_jav_url(u):
+            return {"url": u, "ok": False, "error": "Non è un link di jav.guru"}
+        try:
+            r = await asyncio.to_thread(jav.list_servers, u)
+        except jav.JavError as e:
+            log(f"Ricerca server fallita: {e}", "error", f"jav · {u}")
+            return {"url": u, "ok": False, "error": str(e)}
+        log("Server trovati: " + ", ".join(f"{s['id']} ({s.get('host') or '?'})" for s in r["servers"]),
+            "info", f"jav · {r.get('title') or u}", echo=False)
+        return {**r, "ok": True, "url": u}
+
+    return {"results": await asyncio.gather(*(one(u) for u in urls))}
+
+
 @app.get("/api/jobs")
 async def list_jobs():
     jobs = sorted(JOBS.values(), key=lambda j: j.created, reverse=True)
@@ -1250,6 +1410,8 @@ async def retry_job(job_id: str):
     old = get_job(job_id)
     if old.status in ("queued", "running", "postprocessing"):
         raise HTTPException(409, "Download ancora in corso")
+    if old.status == "done":
+        raise HTTPException(409, "Download già completato")
     j = Job(old.url, dict(old.opts))
     j.temp_files = list(old.temp_files)  # yt-dlp riprende dai .part: restano associati
     JOBS.pop(old.id, None)

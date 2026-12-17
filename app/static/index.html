@@ -159,6 +159,19 @@
   .loading { color:var(--muted); padding:20px; text-align:center; }
   @media (max-width: 600px) { .pv { grid-template-columns:1fr; } .pv img { width:100%; } }
 
+  /* jav: scelta del server di streaming */
+  .srvs { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  .srvs label { display:flex; align-items:center; gap:6px; padding:5px 10px; border:1px solid var(--border);
+    border-radius:8px; cursor:pointer; background:var(--panel); font-size:13px; user-select:none; }
+  .srvs label:has(input:checked) { border-color:var(--info); background:color-mix(in srgb, var(--info) 15%, transparent); }
+  .srvs label.bad { opacity:.55; }
+  .srvs input { margin:0; }
+  .srvs .h { color:var(--muted); font-size:12px; }
+  .pv .pick { display:flex; gap:8px; align-items:flex-start; cursor:pointer; }
+  .pv .pick input { margin-top:4px; }
+  .pv .src { font-size:12px; color:var(--muted); word-break:break-all; margin-top:2px; }
+  .pv .src a { color:inherit; }
+
   /* formati */
   .fmts { display:grid; gap:10px; }
   .fmt { background:var(--panel2); border:1px solid var(--border); border-radius:9px; padding:11px 13px; display:grid; gap:7px; }
@@ -217,7 +230,7 @@
     .side .foot .badge { display:none; }
     .side .foot button { padding:7px 11px; font-size:13px; }
     .nav {
-      position:fixed; left:0; right:0; bottom:0; z-index:20; display:grid; grid-template-columns:repeat(4, 1fr); gap:2px;
+      position:fixed; left:0; right:0; bottom:0; z-index:20; display:grid; grid-template-columns:repeat(5, 1fr); gap:2px;
       background:var(--panel); border-top:1px solid var(--border); box-shadow:0 -4px 20px #0003;
       padding:4px calc(4px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) calc(4px + env(safe-area-inset-left));
     }
@@ -289,6 +302,7 @@
   <div class="brand"><span class="logo">▶</span><span>yt-dlp Web GUI</span></div>
   <nav class="nav">
     <a href="#download" data-page="download" title="Download"><span class="ic">⬇</span><span class="lbl">Download</span><span class="count" id="activeCount" hidden></span></a>
+    <a href="#jav" data-page="jav" title="JAV"><span class="ic">🎌</span><span class="lbl">JAV</span></a>
     <a href="#formati" data-page="formati" title="Formati"><span class="ic">🎚</span><span class="lbl">Formati</span></a>
     <a href="#log" data-page="log" title="Log"><span class="ic">📜</span><span class="lbl">Log</span><span class="count e" id="logCount" hidden title="Errori non letti"></span></a>
     <a href="#impostazioni" data-page="impostazioni" title="Impostazioni"><span class="ic">⚙</span><span class="lbl">Impostazioni</span></a>
@@ -363,6 +377,45 @@
         </div>
       </div>
       <div class="jobs" id="jobs"><div class="empty">Caricamento…</div></div>
+    </div>
+  </section>
+
+  <!-- =============================== JAV =============================== -->
+  <section class="page" id="page-jav" hidden>
+    <h1 class="ptitle">JAV</h1>
+    <div class="card">
+      <h2>Nuovo download da jav.guru</h2>
+      <form id="javForm" onsubmit="javFind(event)">
+        <textarea id="javUrls" placeholder="Incolla uno o più link di pagine video di jav.guru (uno per riga)…" required></textarea>
+        <div class="grid">
+          <label class="f">Formato
+            <select id="javPreset"></select>
+          </label>
+          <label class="f">Sottocartella
+            <input type="text" id="javSubdir" placeholder="">
+          </label>
+        </div>
+        <div class="checks">
+          <label><input type="checkbox" id="javFallback" checked> Se il server scelto non funziona, prova automaticamente gli altri</label>
+          <label><input type="checkbox" id="javMeta" checked> Metadati</label>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="primary" type="submit" id="btnJavFind">🔍 Cerca server</button>
+        </div>
+        <p class="hint" style="margin-bottom:0">Vengono usati solo i server di <b>streaming</b> della pagina (i pulsanti "STREAM …");
+          i link di download come K2S o Rapidgator sono sempre ignorati. Il server che scegli viene ricordato come preferito.
+          I link jav.guru incollati nella pagina <a href="#download">Download</a> usano il primo server che funziona.</p>
+      </form>
+    </div>
+
+    <div class="card" id="javResCard" hidden>
+      <div class="row toolbar" style="margin-bottom:12px">
+        <h2 style="margin:0">Scegli il server</h2>
+        <span class="spacer"></span>
+        <button class="primary" id="btnJavDl" onclick="javDownload()" disabled>Scarica selezionati</button>
+      </div>
+      <div class="row" id="javAll" style="margin-bottom:12px" hidden></div>
+      <div class="jobs" id="javRes"></div>
     </div>
   </section>
 
@@ -577,7 +630,7 @@ function shq(s) { return /^[\w@%+=:,./\-\[\]*<>=|^$]+$/.test(s) ? s : "'" + s.re
 const STATUS = { queued:"In coda", running:"In download", postprocessing:"Elaborazione", done:"Completato", error:"Errore", cancelled:"Annullato" };
 
 // ---------- navigazione ----------
-const PAGES = ["download", "formati", "log", "impostazioni"];
+const PAGES = ["download", "jav", "formati", "log", "impostazioni"];
 let CUR_PAGE = "download";
 function showPage() {
   let p = location.hash.replace("#", "");
@@ -596,6 +649,7 @@ async function loadConfig() {
   renderPresetSelect();
   $("template").placeholder = CFG.output_template;
   $("subdir").placeholder = CFG.default_subdir || "es. Musica/Playlist";
+  $("javSubdir").placeholder = CFG.default_subdir || "vuoto = cartella download principale";
   for (const id of ["extraWrap", "cfExtraWrap", "setExtraWrap"]) $(id).hidden = !CFG.allow_extra_args;
 }
 function presetLabel(opts) {
@@ -611,6 +665,11 @@ function renderPresetSelect() {
   if (cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
   else if (!sel.value) sel.value = "best";
   toggleCustom();
+  // pagina JAV: stessi formati, senza la stringa -f manuale
+  const js = $("javPreset"), jcur = js.value || javForm().preset;
+  js.innerHTML = sel.innerHTML;
+  js.querySelector('option[value="custom"]')?.remove();
+  js.value = [...js.options].some(o => o.value === jcur) ? jcur : "best";
 }
 
 // ---------- form download ----------
@@ -742,6 +801,7 @@ function renderJobs() {
     if (j.speed) meta.push(fmtBytes(j.speed) + "/s");
     if (j.eta != null && j.status === "running") meta.push("ETA " + fmtEta(j.eta));
     meta.push(presetLabel(j.opts));
+    if (isJavUrl(j.url)) meta.push("🎌 server " + (j.opts.jav_server || "automatico"));
     if (j.opts.subdir) meta.push("📁 " + j.opts.subdir);
     const files = (j.files || []).map((f, i) =>
       `<a href="api/jobs/${j.id}/files/${i}" download>⬇ ${esc(f)}</a>`).join("");
@@ -764,7 +824,7 @@ function renderJobs() {
       ${files ? `<div class="files">${files}</div>` : ""}
       <div class="actions">
         ${active ? `<button class="small" onclick="act('${j.id}','cancel')">Annulla</button>` : ""}
-        ${!active ? `<button class="small" onclick="act('${j.id}','retry')">Riprova</button>` : ""}
+        ${!active && j.status !== "done" ? `<button class="small" onclick="act('${j.id}','retry')">Riprova</button>` : ""}
         <button class="small" onclick="showLog('${j.id}')">Log</button>
         ${!active ? `<button class="small" onclick="removeJob('${j.id}')" title="${j.status === "done"
           ? "Rimuove dalla lista (il file scaricato resta)"
@@ -850,8 +910,108 @@ $("jobView").addEventListener("click", (e) => {
   applyJobView(); renderJobs();
 });
 
+// ---------- JAV (jav.guru) ----------
+let JAV_RES = [];
+const JAV_PREF = "ytdlp-jav-server";
+function isJavUrl(u) { try { const h = new URL(u).hostname; return h === "jav.guru" || h.endsWith(".jav.guru"); } catch { return false; } }
+function javForm() { try { return JSON.parse(localStorage.getItem("ytdlp-jav-form")) || {}; } catch { return {}; } }
+function saveJavForm() {
+  localStorage.setItem("ytdlp-jav-form", JSON.stringify({
+    preset: $("javPreset").value, fallback: $("javFallback").checked, meta: $("javMeta").checked }));
+}
+function restoreJavForm() {
+  const o = javForm();
+  if ("fallback" in o) $("javFallback").checked = o.fallback;
+  if ("meta" in o) $("javMeta").checked = o.meta;
+}
+async function javFind(e) {
+  e.preventDefault();
+  const urls = $("javUrls").value;
+  if (!urls.trim()) return;
+  $("btnJavFind").disabled = true; $("btnJavDl").disabled = true;
+  $("javResCard").hidden = false; $("javAll").hidden = true;
+  $("javRes").innerHTML = '<div class="loading">⏳ Ricerca dei server di streaming… (qualche secondo)</div>';
+  try {
+    const r = await api("jav/servers", { method: "POST", body: JSON.stringify({ urls }) });
+    const pref = localStorage.getItem(JAV_PREF) || "";
+    JAV_RES = r.results.map(x => ({ ...x, pick: x.ok,
+      sel: x.ok && x.servers.some(s => s.id === pref && s.host) ? pref : "" }));
+    renderJav();
+  } catch (err) {
+    $("javRes").innerHTML = `<div class="err">❌ ${esc(err.message)}</div>`;
+  } finally { $("btnJavFind").disabled = false; }
+}
+function renderJav() {
+  const ok = JAV_RES.filter(r => r.ok);
+  // con più video: pulsanti per applicare lo stesso server a tutti
+  const ids = [...new Set(ok.flatMap(r => r.servers.filter(s => s.host).map(s => s.id)))];
+  $("javAll").hidden = ok.length < 2;
+  $("javAll").innerHTML = `<span class="hint">Usa per tutti:</span>` +
+    ["", ...ids].map(id => `<button type="button" class="small" data-all="${esc(id)}">${id ? esc(id) : "Automatico"}</button>`).join("");
+  $("javRes").innerHTML = JAV_RES.map((r, i) => {
+    if (!r.ok) return `<div class="pv noimg"><div>
+      <div class="t">${esc(r.url)}</div><div class="err" style="margin-top:6px">❌ ${esc(r.error)}</div></div></div>`;
+    const opt = (id, name, note, bad) => `<label class="${bad ? "bad" : ""}">
+      <input type="radio" name="jsrv${i}" value="${esc(id)}" data-i="${i}" ${r.sel === id ? "checked" : ""}>
+      <b>${esc(name)}</b><span class="h">${esc(note)}</span></label>`;
+    return `<div class="pv ${r.thumbnail ? "" : "noimg"}">
+      ${r.thumbnail ? `<img src="${esc(r.thumbnail)}" alt="" referrerpolicy="no-referrer" loading="lazy">` : ""}
+      <div>
+        <label class="pick"><input type="checkbox" data-pick="${i}" ${r.pick ? "checked" : ""}>
+          <span class="t">${esc(r.title || r.url)}</span></label>
+        <div class="src"><a href="${esc(r.url)}" target="_blank" rel="noreferrer">${esc(r.url)}</a></div>
+        <div class="srvs">
+          ${opt("", "Automatico", "il primo che funziona")}
+          ${r.servers.map(s => opt(s.id, s.id, s.host || "non raggiungibile", !s.host)).join("")}
+        </div>
+      </div></div>`;
+  }).join("");
+  $("btnJavDl").disabled = !JAV_RES.some(r => r.ok && r.pick);
+}
+$("javRes").addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.type === "radio") {
+    JAV_RES[t.dataset.i].sel = t.value;
+    localStorage.setItem(JAV_PREF, t.value);
+  } else if (t.dataset.pick != null) {
+    JAV_RES[t.dataset.pick].pick = t.checked;
+    $("btnJavDl").disabled = !JAV_RES.some(r => r.ok && r.pick);
+  }
+});
+$("javAll").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-all]"); if (!b) return;
+  const id = b.dataset.all;
+  for (const r of JAV_RES) if (r.ok && (!id || r.servers.some(s => s.id === id && s.host))) r.sel = id;
+  localStorage.setItem(JAV_PREF, id);
+  renderJav();
+});
+for (const id of ["javPreset", "javFallback", "javMeta"]) $(id).addEventListener("change", saveJavForm);
+async function javDownload() {
+  const items = JAV_RES.filter(r => r.ok && r.pick);
+  if (!items.length) { toast("Seleziona almeno un video", true); return; }
+  $("btnJavDl").disabled = true;
+  saveJavForm();
+  let n = 0;
+  try {
+    for (const r of items) {
+      await api("jobs", { method: "POST", body: JSON.stringify({
+        urls: r.url, preset: $("javPreset").value, subdir: $("javSubdir").value,
+        playlist: false, embed_metadata: $("javMeta").checked, embed_thumbnail: false, embed_subs: false,
+        extra_args: "", jav_server: r.sel || "", jav_fallback: $("javFallback").checked }) });
+      r.pick = false; n++;
+    }
+    toast(n === 1 ? "Download aggiunto: l'avanzamento è nella pagina Download"
+                  : `${n} download aggiunti: l'avanzamento è nella pagina Download`);
+    JAV_RES = []; $("javResCard").hidden = true; $("javUrls").value = "";
+    refreshJobs();
+  } catch (err) {
+    toast(err.message, true);
+    if (n) { JAV_RES = JAV_RES.filter(r => !r.ok || r.pick || !items.includes(r)); renderJav(); refreshJobs(); }
+  } finally { $("btnJavDl").disabled = !JAV_RES.some(r => r.ok && r.pick); }
+}
+
 // ---------- formati personalizzati ----------
-const CF = ["name","format","sort","merge","audio_format","extra_args"];
+const CF =["name","format","sort","merge","audio_format","extra_args"];
 const FMT_EXAMPLES = [
   { name: "Video max 1440p", format: "bv*[height<=1440]+ba/b[height<=1440]" },
   { name: "Video 4K", format: "bv*[height<=2160]+ba/b", merge: "mkv" },
@@ -1153,7 +1313,7 @@ async function doUpdate() {
   $("tplExamples").addEventListener("click", e => { const b = e.target.closest("button"); if (b) $("set_template").value = b.textContent; });
   $("fmtForm").addEventListener("input", updCfCmd);
   updCfCmd();
-  restoreForm(); renderFormats(); showPage();
+  restoreForm(); restoreJavForm(); renderFormats(); showPage();
   refreshJobs(); loadVersion(); pollLogs();
   setInterval(refreshJobs, 1500);
   setInterval(pollLogs, 1500);

@@ -4,8 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Self-hosted web GUI for yt-dlp, shipped as a Docker container. Two source files hold all the logic:
-- `app/main.py`: FastAPI backend (single module, no package structure).
+Self-hosted web GUI for yt-dlp, shipped as a Docker container. Three source files hold all the logic:
+- `app/main.py`: FastAPI backend (no package structure).
+- `app/jav.py`: stdlib-only resolver for jav.guru links, imported by `main.py` as a plain module.
 - `app/static/index.html`: the whole frontend (vanilla HTML/CSS/JS in one file, no build step, no framework).
 
 The UI, log messages, API error messages and README are in **Italian**. Keep new user-facing text in Italian.
@@ -40,6 +41,8 @@ Running outside Docker is possible (`pip install -r requirements.txt && python a
 **Presets and custom formats share one schema** (`format`, `sort`, `merge`, `audio_format`, `extra_args`). Built-in `PRESETS` are expressed as these same fields, and `resolve_preset` turns either kind into CLI args plus the expected final extension. A preset key `c:<id>` refers to a custom format. When a job is created, the custom format is copied into `opts["custom"]` so retries and history stay consistent even if the format is later edited or deleted. **`cfArgs()` in `index.html` mirrors `custom_format_args()` in `main.py`** to show the command preview. Keep the two in sync.
 
 **Preview** (`/api/preview`) runs yt-dlp with `-J --flat-playlist` and the same `common_args`, with no download. It is capped at 10 URLs and 3 concurrent runs.
+
+**jav.guru (`jav.py`, page JAV).** yt-dlp supports neither jav.guru nor its streaming hosts, so `jav.resolve` walks the chain by hand: post page → `STREAM XX` buttons (`iframe_url` in base64) → `/searcho/?<k>r=<reversed token>` (302) → host embed page → m3u8/mp4 URL. Host handlers detect the page by content, not by domain: VOE JSON, DoodStream `pass_md5`, Vidara `/api/stream`, Streamtape `robotlink` (untested), else P.A.C.K.E.R. unpack plus an m3u8 search. Only streaming buttons are used; `BLOCKED_HOSTS` (K2S, Rapidgator…) are never used, and `HIDDEN_SERVERS` (LU, JK: their streams always return 403) are dropped in `parse_page`, so they are neither listed nor tried. On first resolution `jav_unique_title` adds " (n)" to the title when a file with that name (including partials, excluding the job's own `temp_files`) exists in the target dir or a running job uses it; the result is stored in `opts["jav_title"]` so server fallback and retries reuse the same name. Resolution happens in `run_job` at run time (stream tokens expire, so retries re-resolve), through `asyncio.to_thread`. The media URL is then passed to yt-dlp with `jav.ytdlp_args` (Referer/Origin/UA, `--throttled-rate 0`, title and id from jav.guru through `--replace-in-metadata`). These are placed after the embed flags and before the per-download extra args. Job opts `jav_server` (empty = auto) and `jav_fallback`: if yt-dlp fails *before writing any file* (`temp_files` unchanged), `run_job` retries with the next server. `/api/jav/servers` lists the servers and their hosts for the UI.
 
 **Settings** live in `/config/settings.json`: channel (stable/nightly), output template override (an empty value means the `OUTPUT_TEMPLATE` env var applies), `max_concurrent` override (`null` means the env var applies), `default_subdir` (used when a job's subdir is empty; a job subdir of `/` forces the download root), global extra args and custom formats. They are loaded once at import into the module-level `SETTINGS`.
 
