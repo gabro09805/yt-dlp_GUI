@@ -29,9 +29,15 @@
     display:flex; align-items:center; gap:10px; padding:9px 11px; border-radius:8px; color:var(--text);
     text-decoration:none; font-weight:500; margin-bottom:2px;
   }
-  .nav a .ic { width:20px; text-align:center; }
+  svg.ic { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:2;
+           stroke-linecap:round; stroke-linejoin:round; }
+  .nav a .ic { color:var(--muted); transition:color .15s; }
   .nav a:hover { background:var(--panel2); }
+  .nav a:hover .ic, .nav a.active .ic { color:inherit; }
   .nav a.active { background:var(--panel2); color:var(--accent2); box-shadow: inset 3px 0 0 var(--accent); }
+  .brand .logo svg { width:13px; height:13px; fill:#fff; margin-left:2px; }
+  #btnUpdate.busy .ic { animation:spin 1s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
   .nav a .count { margin-left:auto; font-size:11px; background:var(--info); color:#fff; border-radius:99px; padding:0 7px; }
   .side .foot { margin-top:auto; display:grid; gap:8px; padding:8px 4px 0; border-top:1px solid var(--border); }
   .nav a .lbl { flex:1; }
@@ -167,6 +173,10 @@
   .srvs label.bad { opacity:.55; }
   .srvs input { margin:0; }
   .srvs .h { color:var(--muted); font-size:12px; }
+  .legend { display:grid; grid-template-columns:auto auto 1fr; gap:4px 10px; align-items:baseline;
+            padding:10px 12px; margin-bottom:12px; border:1px solid var(--border); border-radius:8px; font-size:13px; }
+  .legend b { white-space:nowrap; }
+  .legend .h { color:var(--muted); }
   .pv .pick { display:flex; gap:8px; align-items:flex-start; cursor:pointer; }
   .pv .pick input { margin-top:4px; }
   .pv .src { font-size:12px; color:var(--muted); word-break:break-all; margin-top:2px; }
@@ -209,10 +219,11 @@
     .brand { justify-content:center; padding:4px 0 16px; }
     .brand span:last-child, .nav a .lbl, .side .foot .badge, .side .foot .lbl { display:none; }
     .nav a { justify-content:center; padding:10px 0; position:relative; }
-    .nav a .ic { font-size:18px; width:auto; }
+    .nav a svg.ic { width:20px; height:20px; }
     .nav a .count { position:absolute; top:2px; right:3px; margin:0; }
     .side .foot { padding:8px 0 0; }
     .side .foot button { padding:8px 0; font-size:16px; }
+    .side .foot button svg.ic { width:18px; height:18px; }
     main { padding:18px; }
   }
 
@@ -235,7 +246,7 @@
       padding:4px calc(4px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) calc(4px + env(safe-area-inset-left));
     }
     .nav a { flex-direction:column; gap:1px; margin:0; padding:6px 2px 5px; font-size:11px; position:relative; min-width:0; }
-    .nav a .ic { font-size:19px; width:auto; line-height:1.25; }
+    .nav a svg.ic { width:20px; height:20px; margin:2px 0 1px; }
     .nav a .lbl { flex:none; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .nav a .count { position:absolute; top:2px; left:calc(50% + 8px); margin:0; }
     .nav a:hover { background:transparent; }
@@ -298,18 +309,27 @@
 </style>
 </head>
 <body>
+<!-- icone della barra laterale (stile Lucide, licenza ISC): <use href="#i-…"> -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+  <symbol id="i-jav" viewBox="0 0 24 24"><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+  <symbol id="i-formati" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+  <symbol id="i-log" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8M16 13H8M16 17H8"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-update" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+</svg>
 <aside class="side">
-  <div class="brand"><span class="logo">▶</span><span>yt-dlp Web GUI</span></div>
+  <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5v17a1 1 0 0 0 1.5.86l14-8.5a1 1 0 0 0 0-1.72l-14-8.5A1 1 0 0 0 6 3.5z"/></svg></span><span>yt-dlp Web GUI</span></div>
   <nav class="nav">
-    <a href="#download" data-page="download" title="Download"><span class="ic">⬇</span><span class="lbl">Download</span><span class="count" id="activeCount" hidden></span></a>
-    <a href="#jav" data-page="jav" title="JAV"><span class="ic">🎌</span><span class="lbl">JAV</span></a>
-    <a href="#formati" data-page="formati" title="Formati"><span class="ic">🎚</span><span class="lbl">Formati</span></a>
-    <a href="#log" data-page="log" title="Log"><span class="ic">📜</span><span class="lbl">Log</span><span class="count e" id="logCount" hidden title="Errori non letti"></span></a>
-    <a href="#impostazioni" data-page="impostazioni" title="Impostazioni"><span class="ic">⚙</span><span class="lbl">Impostazioni</span></a>
+    <a href="#download" data-page="download" title="Download"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg><span class="lbl">Download</span><span class="count" id="activeCount" hidden></span></a>
+    <a href="#jav" data-page="jav" title="JAV"><svg class="ic" aria-hidden="true"><use href="#i-jav"/></svg><span class="lbl">JAV</span></a>
+    <a href="#formati" data-page="formati" title="Formati"><svg class="ic" aria-hidden="true"><use href="#i-formati"/></svg><span class="lbl">Formati</span></a>
+    <a href="#log" data-page="log" title="Log"><svg class="ic" aria-hidden="true"><use href="#i-log"/></svg><span class="lbl">Log</span><span class="count e" id="logCount" hidden title="Errori non letti"></span></a>
+    <a href="#impostazioni" data-page="impostazioni" title="Impostazioni"><svg class="ic" aria-hidden="true"><use href="#i-settings"/></svg><span class="lbl">Impostazioni</span></a>
   </nav>
   <div class="foot">
     <span class="badge" id="ver">yt-dlp …</span>
-    <button id="btnUpdate" onclick="openUpdate()" title="Aggiorna yt-dlp"><span class="ic">⟳</span><span class="lbl" id="btnUpdateLbl">Aggiorna yt-dlp</span></button>
+    <button id="btnUpdate" onclick="openUpdate()" title="Aggiorna yt-dlp"><svg class="ic" aria-hidden="true"><use href="#i-update"/></svg><span class="lbl" id="btnUpdateLbl">Aggiorna yt-dlp</span></button>
   </div>
 </aside>
 
@@ -404,7 +424,7 @@
         </div>
         <p class="hint" style="margin-bottom:0">Vengono usati solo i server di <b>streaming</b> della pagina (i pulsanti "STREAM …");
           i link di download come K2S o Rapidgator sono sempre ignorati. Il server che scegli viene ricordato come preferito.
-          I link jav.guru incollati nella pagina <a href="#download">Download</a> usano il primo server che funziona.</p>
+          I link jav.guru incollati nella pagina <a href="#download">Download</a> usano il server automatico (secondo la classifica).</p>
       </form>
     </div>
 
@@ -414,6 +434,7 @@
         <span class="spacer"></span>
         <button class="primary" id="btnJavDl" onclick="javDownload()" disabled>Scarica selezionati</button>
       </div>
+      <div class="legend" id="javLegend"></div>
       <div class="row" id="javAll" style="margin-bottom:12px" hidden></div>
       <div class="jobs" id="javRes"></div>
     </div>
@@ -941,6 +962,18 @@ async function javFind(e) {
     $("javRes").innerHTML = `<div class="err">❌ ${esc(err.message)}</div>`;
   } finally { $("btnJavFind").disabled = false; }
 }
+// classifica dei server: stesse posizioni di SERVER_RANK in app/jav.py
+// (il backend manda i server già ordinati, con il campo rank)
+const JAV_RANK = [
+  { id: "DD", medal: "🥇", note: "Qualità migliore (file originale) e veloce. Consigliato." },
+  { id: "VI", medal: "🥈", note: "1080p un po' più compresso, veloce. File più leggeri." },
+  { id: "SB", medal: "🥉", note: "1080p con qualità migliore di VI, ma il download è lento." },
+  { id: "VO", medal: "4️⃣", note: "Spesso solo 480p; video e audio separati, riuniti in automatico." },
+];
+$("javLegend").innerHTML = JAV_RANK.map(x =>
+  `<span>${x.medal}</span><b>${x.id}</b><span class="h">${esc(x.note)}</span>`).join("") +
+  `<span></span><b>Auto</b><span class="h">Prova i server in quest'ordine e usa il primo che funziona.</span>`;
+const javMedal = s => s.rank ? JAV_RANK[s.rank - 1]?.medal || "" : "";
 function renderJav() {
   const ok = JAV_RES.filter(r => r.ok);
   // con più video: pulsanti per applicare lo stesso server a tutti
@@ -961,8 +994,8 @@ function renderJav() {
           <span class="t">${esc(r.title || r.url)}</span></label>
         <div class="src"><a href="${esc(r.url)}" target="_blank" rel="noreferrer">${esc(r.url)}</a></div>
         <div class="srvs">
-          ${opt("", "Automatico", "il primo che funziona")}
-          ${r.servers.map(s => opt(s.id, s.id, s.host || "non raggiungibile", !s.host)).join("")}
+          ${opt("", "Automatico", "segue la classifica")}
+          ${r.servers.map(s => opt(s.id, `${javMedal(s)} ${s.id}`.trim(), s.host || "non raggiungibile", !s.host)).join("")}
         </div>
       </div></div>`;
   }).join("");
@@ -1255,7 +1288,7 @@ async function loadVersion(refresh = false) {
   v.textContent = "yt-dlp " + (VER.installed || "?") + (VER.channel === "nightly" ? " (nightly)" : "");
   v.classList.toggle("new", !!VER.update_available);
   v.title = VER.update_available ? "Disponibile: " + VER.latest : "Aggiornato";
-  $("btnUpdate").className = VER.update_available ? "warn" : "";
+  $("btnUpdate").className = (VER.update_available ? "warn" : "") + (VER.updating ? " busy" : "");
   $("btnUpdateLbl").textContent = $("btnUpdate").title = VER.updating ? "Aggiornamento…" : (VER.update_available ? "Aggiornamento disponibile" : "Aggiorna yt-dlp");
 }
 function renderUpdInfo() {

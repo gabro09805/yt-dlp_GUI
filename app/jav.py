@@ -46,6 +46,21 @@ BLOCKED_HOSTS = ("k2s.cc", "keep2share", "rapidgator", "tezfiles", "fboom", "fil
 # vengono provati nemmeno in automatico.
 HIDDEN_SERVERS = ("LU", "JK")
 
+# classifica dei server, dal migliore: decide l'ordine in cui compaiono nella
+# pagina JAV e l'ordine in cui li prova "Automatico" (e il fallback).
+# DD = file originale (qualità più alta) e veloce; VI = 1080p più compresso,
+# veloce; SB = 1080p meglio di VI ma lento; VO = spesso solo 480p.
+# I server non in classifica vanno in fondo, nell'ordine della pagina.
+# La legenda con le stesse posizioni è in JAV_RANK di index.html.
+SERVER_RANK = ("DD", "VI", "SB", "VO")
+
+
+def server_rank(sid: str) -> int | None:
+    """Posizione in classifica (1 = migliore), None se non classificato.
+    SB2, SB3… prendono la posizione di SB."""
+    base = re.sub(r"\d+$", "", sid)
+    return SERVER_RANK.index(base) + 1 if base in SERVER_RANK else None
+
 
 class JavError(Exception):
     pass
@@ -190,6 +205,7 @@ def parse_page(url: str) -> dict:
 
     if not servers:
         raise JavError("nessun server di streaming trovato nella pagina")
+    servers.sort(key=lambda x: server_rank(x["id"]) or len(SERVER_RANK) + 1)  # stabile
     return {"url": final, "title": title, "code": code, "post_id": pid.group(1) if pid else None,
             "thumbnail": thumb, "servers": servers}
 
@@ -201,10 +217,11 @@ def list_servers(url: str) -> dict:
     def host(s: dict) -> dict:
         try:
             target = _redirect_target(s["gate"], info["url"])
-            return {"id": s["id"], "label": s["label"], "host": host_of(target),
-                    "blocked": is_blocked(target)}
+            return {"id": s["id"], "label": s["label"], "rank": server_rank(s["id"]),
+                    "host": host_of(target), "blocked": is_blocked(target)}
         except JavError as e:
-            return {"id": s["id"], "label": s["label"], "host": None, "error": str(e)}
+            return {"id": s["id"], "label": s["label"], "rank": server_rank(s["id"]),
+                    "host": None, "error": str(e)}
 
     with ThreadPoolExecutor(6) as ex:
         servers = [s for s in ex.map(host, info["servers"]) if not s.get("blocked")]
