@@ -394,7 +394,8 @@ def resolve(url: str, server: str = "", fallback: bool = True, exclude: tuple = 
         except JavError as e:
             attempts.append(f"{s['id']}: {e}")
             continue
-        return {**r, "title": info["title"], "code": info["code"], "post_id": info["post_id"],
+        return {**r, "page": info["url"], "title": info["title"], "code": info["code"],
+                "post_id": info["post_id"],
                 "thumbnail": info["thumbnail"], "server": s["id"], "host": host_of(target),
                 "attempts": attempts}
     if not attempts:
@@ -402,9 +403,15 @@ def resolve(url: str, server: str = "", fallback: bool = True, exclude: tuple = 
     raise JavError("nessun server di streaming funzionante (" + "; ".join(attempts) + ")")
 
 
-def ytdlp_args(media: dict) -> list[str]:
+def ytdlp_args(media: dict, embed_metadata: bool = False) -> list[str]:
     """Header dell'host e titolo/id presi da jav.guru (l'estrattore generico
-    altrimenti chiamerebbe il file "master")."""
+    altrimenti chiamerebbe il file "master").
+
+    Con `embed_metadata` (--embed-metadata già nel comando) il Fixup viene saltato:
+    il passaggio [Metadata] di ffmpeg converte comunque il flusso HLS (MPEG-TS) in
+    MP4, così il file viene riscritto una volta sola invece di due. Senza metadati
+    il Fixup resta attivo, altrimenti il file resterebbe un TS con estensione .mp4.
+    """
     args = ["--referer", media["referer"],
             "--add-header", "Origin:" + _origin(media["referer"]),
             "--add-header", "User-Agent:" + UA,
@@ -416,4 +423,11 @@ def ytdlp_args(media: dict) -> list[str]:
     vid = media.get("code") or media.get("post_id")
     if vid:
         args += ["--replace-in-metadata", "id", "(?s).+", vid]
+    if embed_metadata:
+        args += ["--fixup", "never"]
+        if media.get("page"):
+            # il commento sarebbe l'URL del flusso, col token (e l'IP) del download
+            args += ["--parse-metadata", "id:(?P<meta_comment>.+)",
+                     "--replace-in-metadata", "meta_comment", "(?s).+",
+                     media["page"].replace("\\", "\\\\")]
     return args

@@ -434,7 +434,7 @@ def common_args(o: dict, media: Optional[dict] = None) -> list[str]:
     if o.get("embed_subs") and not preset["audio"]:
         cmd += ["--embed-subs", "--sub-langs", SUB_LANGS]
     if media:  # header dell'host di streaming e titolo da jav.guru
-        cmd += jav.ytdlp_args(media)
+        cmd += jav.ytdlp_args(media, bool(o.get("embed_metadata")))
 
     if o.get("extra_args") and ALLOW_EXTRA_ARGS:
         cmd += shlex.split(o["extra_args"])
