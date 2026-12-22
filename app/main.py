@@ -147,6 +147,12 @@ def ytdlp_level(line: str) -> str:
 # --------------------------------------------------------------------------- #
 # Impostazioni persistenti
 # --------------------------------------------------------------------------- #
+# spunte dei form ricordate sul server (valgono per ogni browser) e loro valore
+# su un container nuovo: tutte disattivate finché non le attivi a mano
+FORM_PREFS = {"playlist": False, "embed_metadata": False, "embed_thumbnail": False,
+              "embed_subs": False, "jav_meta": False}
+
+
 def load_settings() -> dict:
     s = {
         "channel": os.environ.get("YTDLP_CHANNEL", "stable").lower(),
@@ -155,11 +161,14 @@ def load_settings() -> dict:
         "custom_formats": [],
         "max_concurrent": None,     # None = MAX_CONCURRENT dell'ambiente
         "default_subdir": "",       # sottocartella predefinita (vuoto = radice)
+        "form_prefs": {},           # spunte ricordate dei form (vedi FORM_PREFS)
     }
     try:
         s.update(json.loads(SETTINGS_FILE.read_text("utf-8")))
     except Exception:
         pass
+    fp = s.get("form_prefs") if isinstance(s.get("form_prefs"), dict) else {}
+    s["form_prefs"] = {k: fp[k] if isinstance(fp.get(k), bool) else v for k, v in FORM_PREFS.items()}
     if not isinstance(s.get("default_subdir"), str):
         s["default_subdir"] = ""
     if s.get("channel") not in ("stable", "nightly"):
@@ -993,6 +1002,7 @@ async def get_config():
         "default_max_concurrent": MAX_CONCURRENT,
         "max_concurrent_limit": MAX_CONCURRENT_LIMIT,
         "default_subdir": SETTINGS.get("default_subdir", ""),
+        "form_prefs": SETTINGS["form_prefs"],
         "channel": SETTINGS["channel"],
         "cookies": COOKIES_FILE.exists(),
         "user_conf": USER_CONF.exists(),
@@ -1045,6 +1055,17 @@ async def put_settings(body: SettingsBody):
             "global_extra_args": SETTINGS["global_extra_args"],
             "max_concurrent": effective_concurrency(),
             "default_subdir": SETTINGS["default_subdir"]}
+
+
+@app.put("/api/prefs")
+async def put_prefs(body: dict[str, bool]):
+    """Salva le spunte dei form appena cambiano (solo le chiavi di FORM_PREFS)."""
+    bad = set(body) - set(FORM_PREFS)
+    if bad:
+        raise HTTPException(400, "Opzioni sconosciute: " + ", ".join(sorted(bad)))
+    SETTINGS["form_prefs"].update(body)
+    save_settings()
+    return {"form_prefs": SETTINGS["form_prefs"]}
 
 
 class CustomFormat(BaseModel):
@@ -1131,8 +1152,8 @@ class NewJobs(BaseModel):
     subdir: str = ""
     template: str = ""
     playlist: bool = False
-    embed_metadata: bool = True
-    embed_thumbnail: bool = True
+    embed_metadata: bool = False
+    embed_thumbnail: bool = False
     embed_subs: bool = False
     extra_args: str = ""
     # solo per i link jav.guru: sigla del server ("SB", "VO"…; vuoto = il primo
@@ -1491,7 +1512,7 @@ class JavPreview(BaseModel):
     servers: list[str]
     preset: str = "best"
     subdir: str = ""
-    embed_metadata: bool = True
+    embed_metadata: bool = False
 
 
 @app.post("/api/jav/preview")

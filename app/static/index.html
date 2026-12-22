@@ -366,8 +366,8 @@
         </div>
         <div class="checks">
           <label><input type="checkbox" id="playlist"> Scarica intera playlist</label>
-          <label><input type="checkbox" id="embed_metadata" checked> Metadati</label>
-          <label><input type="checkbox" id="embed_thumbnail" checked> Copertina</label>
+          <label><input type="checkbox" id="embed_metadata"> Metadati</label>
+          <label><input type="checkbox" id="embed_thumbnail"> Copertina</label>
           <label><input type="checkbox" id="embed_subs"> Sottotitoli</label>        </div>
         <details>
           <summary>Opzioni avanzate (solo per questo download)</summary>
@@ -431,7 +431,7 @@
         </div>
         <div class="checks">
           <label><input type="checkbox" id="javFallback" checked> Se il server scelto non funziona, prova automaticamente gli altri</label>
-          <label><input type="checkbox" id="javMeta" checked> Metadati</label>
+          <label><input type="checkbox" id="javMeta"> Metadati</label>
         </div>
         <div class="row" style="margin-top:14px">
           <button class="primary" type="submit" id="btnJavFind">🔍 Cerca server</button>
@@ -720,11 +720,28 @@ function saveForm() {
 function restoreForm() {
   try {
     const o = JSON.parse(localStorage.getItem("ytdlp-form") || "{}");
-    for (const f of FIELDS) if (f in o) { const el = $(f); if (el.type === "checkbox") el.checked = o[f]; else el.value = o[f]; }
+    for (const f of FIELDS) if (f in o && !Object.values(PREFS).includes(f)) {
+      const el = $(f); if (el.type === "checkbox") el.checked = o[f]; else el.value = o[f];
+    }
   } catch {}
   if (!$("preset").value) $("preset").value = "best";
   toggleCustom();
+  applyPrefs();
 }
+// spunte ricordate sul server (settings.json): chiave di form_prefs -> id della casella.
+// Su un container nuovo sono tutte disattivate; ogni clic viene salvato subito.
+const PREFS = { playlist: "playlist", embed_metadata: "embed_metadata", embed_thumbnail: "embed_thumbnail",
+                embed_subs: "embed_subs", jav_meta: "javMeta" };
+function applyPrefs() {
+  for (const [k, id] of Object.entries(PREFS)) $(id).checked = !!CFG.form_prefs?.[k];
+}
+for (const [k, id] of Object.entries(PREFS)) $(id).addEventListener("change", async (e) => {
+  const v = e.target.checked;
+  try {
+    const r = await api("prefs", { method: "PUT", body: JSON.stringify({ [k]: v }) });
+    CFG.form_prefs = r.form_prefs;
+  } catch (err) { toast("Scelta non salvata: " + err.message, true); }
+});
 function formBody() {
   // la sottocartella vale solo per questo invio: non viene ricordata nel form
   const body = { urls: $("urls").value, subdir: $("subdir").value, ...saveForm() };
@@ -988,12 +1005,12 @@ function isJavUrl(u) { try { const h = new URL(u).hostname; return h === "jav.gu
 function javForm() { try { return JSON.parse(localStorage.getItem("ytdlp-jav-form")) || {}; } catch { return {}; } }
 function saveJavForm() {
   localStorage.setItem("ytdlp-jav-form", JSON.stringify({
-    preset: $("javPreset").value, fallback: $("javFallback").checked, meta: $("javMeta").checked }));
+    preset: $("javPreset").value, fallback: $("javFallback").checked }));
 }
 function restoreJavForm() {
   const o = javForm();
   if ("fallback" in o) $("javFallback").checked = o.fallback;
-  if ("meta" in o) $("javMeta").checked = o.meta;
+  // "Metadati" (javMeta) è tra le spunte ricordate sul server: vedi PREFS
 }
 async function javFind(e) {
   e.preventDefault();
@@ -1138,7 +1155,7 @@ $("javAll").addEventListener("click", (e) => {
   localStorage.setItem(JAV_PREF, id);
   renderJav();
 });
-for (const id of ["javPreset", "javFallback", "javMeta"]) $(id).addEventListener("change", saveJavForm);
+for (const id of ["javPreset", "javFallback"]) $(id).addEventListener("change", saveJavForm);
 async function javDownload() {
   const items = JAV_RES.filter(r => r.ok && r.pick);
   if (!items.length) { toast("Seleziona almeno un video", true); return; }
