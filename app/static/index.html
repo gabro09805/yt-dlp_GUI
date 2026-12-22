@@ -162,6 +162,11 @@
   .pv ol { margin:8px 0 0; padding-left:22px; max-height:320px; overflow:auto; font-size:13px; }
   .pv ol li { padding:2px 0; }
   .pv .warn { color:var(--warn); font-size:12px; margin-top:6px; }
+  .pv .res { display:flex; flex-wrap:wrap; gap:5px; }
+  .pv .res button { padding:3px 9px; font-size:12px; border-radius:7px; line-height:1.4; }
+  .pv .res button:disabled { opacity:1; cursor:default; }
+  .pv .res button.on { border-color:var(--info); background:color-mix(in srgb, var(--info) 18%, transparent); font-weight:600; }
+  .pv .res .h { color:var(--muted); font-weight:400; }
   .loading { color:var(--muted); padding:20px; text-align:center; }
   @media (max-width: 600px) { .pv { grid-template-columns:1fr; } .pv img { width:100%; } }
 
@@ -181,6 +186,15 @@
   .pv .pick input { margin-top:4px; }
   .pv .src { font-size:12px; color:var(--muted); word-break:break-all; margin-top:2px; }
   .pv .src a { color:inherit; }
+  .jprev { margin-top:10px; overflow-x:auto; }
+  .jprev table { border-collapse:collapse; width:100%; font-size:12px; }
+  .jprev th { text-align:left; color:var(--muted); font-weight:500; padding:4px 8px; border-bottom:1px solid var(--border); white-space:nowrap; }
+  .jprev td { padding:5px 8px; border-bottom:1px solid var(--border); vertical-align:top; }
+  .jprev tr[data-srv] { cursor:pointer; }
+  .jprev tr[data-srv]:hover td { background:color-mix(in srgb, var(--info) 7%, transparent); }
+  .jprev tr.on td { background:color-mix(in srgb, var(--info) 15%, transparent); }
+  .jprev .best { font-weight:600; }
+  .jprev .err { font-size:12px; }
 
   /* formati */
   .fmts { display:grid; gap:10px; }
@@ -432,6 +446,8 @@
       <div class="row toolbar" style="margin-bottom:12px">
         <h2 style="margin:0">Scegli il server</h2>
         <span class="spacer"></span>
+        <button type="button" id="btnJavPrev" onclick="javPreview()" disabled
+          title="Analizza ogni server dei video selezionati: risoluzione, formato e dimensione">🔍 Anteprima</button>
         <button class="primary" id="btnJavDl" onclick="javDownload()" disabled>Scarica selezionati</button>
       </div>
       <div class="legend" id="javLegend"></div>
@@ -674,8 +690,8 @@ async function loadConfig() {
   for (const id of ["extraWrap", "cfExtraWrap", "setExtraWrap"]) $(id).hidden = !CFG.allow_extra_args;
 }
 function presetLabel(opts) {
-  if (opts.custom) return "🎚 " + opts.custom.name;
-  return CFG.presets?.[opts.preset] || opts.preset;
+  const base = opts.custom ? "🎚 " + opts.custom.name : (CFG.presets?.[opts.preset] || opts.preset);
+  return opts.height ? `${base} · ${opts.height}p` : base;
 }
 function renderPresetSelect() {
   const sel = $("preset"), cur = sel.value;
@@ -740,6 +756,36 @@ function fmtCodec(f) {
   if (!v && !a) parts.push(f.resolution || f.note || "");
   return `${esc(parts.join(" · "))} <span class="hint">[${esc(f.id)} · ${esc(f.ext)}${f.size ? " · " + fmtBytes(f.size) : ""}]</span>`;
 }
+function resName(x) {
+  // video verticali: il "p" si riferisce al lato corto (come fanno i siti)
+  const p = x.width ? Math.min(x.width, x.height) : x.height;
+  const tag = p >= 4320 ? "8K" : p >= 2160 ? "4K" : p >= 1440 ? "2K" : p >= 1080 ? "Full HD" : p >= 720 ? "HD" : "";
+  return { p: p + "p", tag };
+}
+function renderResolutions(r) {
+  const list = r.resolutions || [];
+  if (!list.length) return "";
+  const forced = PREV_BODY.height;
+  const chips = list.map(x => {
+    const n = resName(x), on = x.height === r.chosen_height;
+    const tip = [x.width ? `${x.width}×${x.height}` : `${x.height} px di altezza`,
+      x.fps ? Math.round(x.fps) + " fps" : "", x.codecs.join("/"), x.exts.join("/"),
+      x.hdr ? "HDR" : "", x.size ? "video fino a ≈ " + fmtBytes(x.size) : ""].filter(Boolean).join(" · ");
+    const label = `${on ? "✓ " : ""}${n.p}${x.fps > 30 ? Math.round(x.fps) : ""}` +
+      `${n.tag ? ` <span class="h">${n.tag}</span>` : ""}${x.hdr ? ` <span class="h">HDR</span>` : ""}`;
+    return `<button type="button" class="${on ? "on" : ""}" title="${esc(tip)}"
+      ${r.audio_only || on ? "disabled" : `onclick="pickHeight(${x.height})"`}>${label}</button>`;
+  }).join("");
+  const auto = forced ? `<button type="button" onclick="pickHeight(null)" title="Torna alla scelta automatica del preset">↺ Auto</button>` : "";
+  const hint = r.audio_only ? "il preset scarica solo l'audio"
+    : forced ? "risoluzione scelta da te: verrà usata per il download"
+    : "✓ = scelta dal preset · clicca un'altra risoluzione per cambiarla";
+  return `<dt>Risoluzioni</dt><dd><div class="res">${chips}${auto}</div><div class="hint" style="margin-top:3px">${hint}</div></dd>`;
+}
+function pickHeight(h) {
+  if (h) PREV_BODY.height = h; else delete PREV_BODY.height;
+  runPreview();
+}
 function renderPreview(r) {
   if (!r.ok) return `<div class="pv noimg"><div>
       <div class="t">${esc(r.url)}</div>
@@ -769,7 +815,8 @@ function renderPreview(r) {
         ${r.duration ? `<dt>Durata</dt><dd>${fmtEta(r.duration)}</dd>` : ""}
         ${r.upload_date ? `<dt>Pubblicato</dt><dd>${fmtDate(r.upload_date)}</dd>` : ""}
         ${r.is_live ? `<dt>Live</dt><dd>🔴 Diretta in corso</dd>` : ""}
-        <dt>Preset</dt><dd>${presetName}</dd>
+        <dt>Preset</dt><dd>${presetName}${PREV_BODY.height ? ` <span class="hint">· risoluzione ${resName({ height: PREV_BODY.height }).p} scelta da te</span>` : ""}</dd>
+        ${renderResolutions(r)}
         <dt>Formato</dt><dd>${(r.selected || []).map(fmtCodec).join("<br>")}</dd>
         <dt>Dimensione</dt><dd>${r.size ? "≈ " + fmtBytes(r.size) : "non nota"}</dd>
         <dt>File</dt><dd class="fn">${esc(r.filename || "?")}</dd>
@@ -780,9 +827,12 @@ function renderPreview(r) {
 async function previewJobs() {
   if (!$("urls").value.trim()) { toast("Inserisci almeno un URL", true); $("urls").focus(); return; }
   PREV_BODY = formBody();
+  $("dlgPrev").showModal();
+  await runPreview();
+}
+async function runPreview() {
   $("prevBody").innerHTML = '<div class="loading">⏳ Analisi in corso… (può richiedere qualche secondo)</div>';
   $("btnPrevDl").disabled = true;
-  $("dlgPrev").showModal();
   $("btnPreview").disabled = true;
   try {
     const r = await api("preview", { method: "POST", body: JSON.stringify(PREV_BODY) });
@@ -968,7 +1018,9 @@ const JAV_RANK = [
   { id: "DD", medal: "🥇", note: "Qualità migliore (file originale) e veloce. Consigliato." },
   { id: "VI", medal: "🥈", note: "1080p un po' più compresso, veloce. File più leggeri." },
   { id: "SB", medal: "🥉", note: "1080p con qualità migliore di VI, ma il download è lento." },
-  { id: "VO", medal: "4️⃣", note: "Spesso solo 480p; video e audio separati, riuniti in automatico." },
+  { id: "JK", medal: "4️⃣", note: "Solo 720p, veloce (MaxStream)." },
+  { id: "LU", medal: "5️⃣", note: "Solo 720p, più compresso di JK, veloce (LuluStream)." },
+  { id: "VO", medal: "6️⃣", note: "Spesso solo 480p; video e audio separati, riuniti in automatico." },
 ];
 $("javLegend").innerHTML = JAV_RANK.map(x =>
   `<span>${x.medal}</span><b>${x.id}</b><span class="h">${esc(x.note)}</span>`).join("") +
@@ -997,19 +1049,87 @@ function renderJav() {
           ${opt("", "Automatico", "segue la classifica")}
           ${r.servers.map(s => opt(s.id, `${javMedal(s)} ${s.id}`.trim(), s.host || "non raggiungibile", !s.host)).join("")}
         </div>
+        ${renderJavPrev(r, i)}
       </div></div>`;
   }).join("");
-  $("btnJavDl").disabled = !JAV_RES.some(r => r.ok && r.pick);
+  javButtons();
+}
+function javButtons() {
+  const any = JAV_RES.some(r => r.ok && r.pick);
+  $("btnJavDl").disabled = !any;
+  $("btnJavPrev").disabled = !any || JAV_RES.some(r => r.prev?.loading);
+}
+function shortCodec(f) {
+  const v = f.vcodec && f.vcodec !== "none", a = f.acodec && f.acodec !== "none";
+  const vc = (f.vcodec || "").toLowerCase();
+  const vn = /^(avc|h264)/.test(vc) ? "H.264" : /^(hev|hvc|h265)/.test(vc) ? "H.265" : /^vp0?9/.test(vc) ? "VP9"
+    : /^av0?1/.test(vc) ? "AV1" : vc.split(".")[0];
+  const out = [];
+  if (v) out.push(`${vn || "video"}${f.fps ? " " + Math.round(f.fps) + "fps" : ""}`);
+  if (a) out.push(`${(f.acodec || "").split(".")[0]}${f.abr ? " " + Math.round(f.abr) + "k" : ""}`);
+  return out.join(" + ") || f.ext || "";
+}
+function renderJavPrev(r, i) {
+  const p = r.prev;
+  if (!p) return "";
+  if (p.loading) return `<div class="jprev hint">⏳ Analisi dei server in corso… (può richiedere qualche secondo per server)</div>`;
+  if (p.error) return `<div class="jprev err">❌ ${esc(p.error)}</div>`;
+  const ok = p.results.filter(x => x.ok);
+  const top = Math.max(0, ...ok.map(x => x.chosen_height || 0));
+  const auto = ok[0]?.server;  // i server sono già in ordine di classifica
+  const rows = p.results.map(x => {
+    const s = r.servers.find(s => s.id === x.server) || {};
+    const name = `${javMedal(s)} ${x.server}`.trim();
+    const on = r.sel === x.server || (!r.sel && x.server === auto);
+    if (!x.ok) return `<tr><td><b>${esc(name)}</b><div class="hint">${esc(s.host || "")}</div></td>
+      <td colspan="4" class="err">❌ ${esc(x.error || "non funziona")}</td></tr>`;
+    const h = x.chosen_height, best = h && h === top;
+    const avail = (x.resolutions || []).map(z => resName(z).p).join(", ");
+    return `<tr data-srv="${esc(x.server)}" data-i="${i}" class="${on ? "on" : ""}" title="Clicca per usare il server ${esc(x.server)}">
+      <td><b>${esc(name)}</b>${!r.sel && x.server === auto ? ` <span class="hint">(auto)</span>` : ""}<div class="hint">${esc(x.host || s.host || "")}</div></td>
+      <td class="${best ? "best" : ""}">${h ? `${best ? "⭐ " : ""}${resName({ height: h, width: (x.resolutions || []).find(z => z.height === h)?.width }).p}` : "?"}</td>
+      <td>${esc(avail || "—")}</td>
+      <td>${(x.selected || []).map(f => esc(shortCodec(f))).join("<br>")}</td>
+      <td>${x.size ? "≈ " + fmtBytes(x.size) : "non nota"}</td></tr>`;
+  }).join("");
+  return `<div class="jprev"><table>
+    <tr><th>Server</th><th>Scaricherà</th><th>Disponibili</th><th>Formato</th><th>Dimensione</th></tr>${rows}</table>
+    <div class="hint" style="margin-top:4px">Clicca una riga per scegliere quel server · ⭐ = risoluzione più alta</div></div>`;
+}
+async function javPreview() {
+  const items = JAV_RES.filter(r => r.ok && r.pick);
+  if (!items.length) { toast("Seleziona almeno un video", true); return; }
+  for (const r of items) r.prev = { loading: true };
+  renderJav();
+  await Promise.all(items.map(async r => {
+    const servers = r.servers.filter(s => s.host).map(s => s.id);
+    if (!servers.length) { r.prev = { error: "Nessun server raggiungibile" }; return; }
+    try {
+      const res = await api("jav/preview", { method: "POST", body: JSON.stringify({
+        url: r.url, servers, preset: $("javPreset").value, subdir: $("javSubdir").value,
+        embed_metadata: $("javMeta").checked }) });
+      r.prev = { results: res.results };
+    } catch (e) { r.prev = { error: e.message }; }
+    renderJav();
+  }));
+  renderJav();
 }
 $("javRes").addEventListener("change", (e) => {
   const t = e.target;
   if (t.type === "radio") {
     JAV_RES[t.dataset.i].sel = t.value;
     localStorage.setItem(JAV_PREF, t.value);
+    if (JAV_RES[t.dataset.i].prev?.results) renderJav();  // aggiorna la riga evidenziata
   } else if (t.dataset.pick != null) {
     JAV_RES[t.dataset.pick].pick = t.checked;
-    $("btnJavDl").disabled = !JAV_RES.some(r => r.ok && r.pick);
+    javButtons();
   }
+});
+$("javRes").addEventListener("click", (e) => {
+  const tr = e.target.closest("tr[data-srv]"); if (!tr) return;
+  JAV_RES[tr.dataset.i].sel = tr.dataset.srv;
+  localStorage.setItem(JAV_PREF, tr.dataset.srv);
+  renderJav();
 });
 $("javAll").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-all]"); if (!b) return;
@@ -1040,7 +1160,7 @@ async function javDownload() {
   } catch (err) {
     toast(err.message, true);
     if (n) { JAV_RES = JAV_RES.filter(r => !r.ok || r.pick || !items.includes(r)); renderJav(); refreshJobs(); }
-  } finally { $("btnJavDl").disabled = !JAV_RES.some(r => r.ok && r.pick); }
+  } finally { javButtons(); }
 }
 
 // ---------- formati personalizzati ----------

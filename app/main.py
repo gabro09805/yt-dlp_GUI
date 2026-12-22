@@ -25,7 +25,7 @@ from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import jav  # risolutore dei link jav.guru (app/jav.py)
 
@@ -426,6 +426,11 @@ def common_args(o: dict, media: Optional[dict] = None) -> list[str]:
     if SETTINGS.get("global_extra_args") and ALLOW_EXTRA_ARGS:
         cmd += shlex.split(SETTINGS["global_extra_args"])
     cmd += preset["args"]
+    # risoluzione scelta nell'anteprima: esattamente quell'altezza, altrimenti la
+    # migliore sotto; ordinamento e contenitore del preset restano validi
+    h = o.get("height")
+    if isinstance(h, int) and not isinstance(h, bool) and h > 0 and not preset["audio"]:
+        cmd += ["-f", f"bv*[height={h}]+ba/b[height={h}]/bv*[height<={h}]+ba/b[height<={h}]/b"]
 
     if o.get("embed_metadata"):
         cmd.append("--embed-metadata")
@@ -1134,6 +1139,8 @@ class NewJobs(BaseModel):
     # che funziona) e se passare agli altri server quando quello scelto fallisce
     jav_server: str = ""
     jav_fallback: bool = True
+    # risoluzione scelta dall'anteprima (altezza in pixel; None = decide il preset)
+    height: Optional[int] = Field(None, ge=100, le=10000)
 
 
 def safe_subdir(s: str) -> str:
@@ -1217,6 +1224,45 @@ def _fmt_info(f: dict) -> dict:
     }
 
 
+VCODEC_NAMES = (("avc", "H.264"), ("h264", "H.264"), ("hev", "H.265"), ("hvc", "H.265"),
+                ("h265", "H.265"), ("vp09", "VP9"), ("vp9", "VP9"), ("vp8", "VP8"),
+                ("av01", "AV1"), ("av1", "AV1"))
+
+
+def _vcodec_name(v: Optional[str]) -> Optional[str]:
+    v = (v or "").lower()
+    for prefix, name in VCODEC_NAMES:
+        if v.startswith(prefix):
+            return name
+    return v.split(".")[0] or None
+
+
+def _resolutions(formats: list[dict]) -> list[dict]:
+    """Risoluzioni video disponibili (una voce per altezza, dalla più alta)."""
+    by_h: dict[int, dict] = {}
+    for f in formats:
+        h = f.get("height")
+        if not isinstance(h, int) or h <= 0 or f.get("vcodec") == "none":
+            continue  # solo audio, storyboard o altezza ignota
+        r = by_h.setdefault(h, {"height": h, "width": None, "fps": None, "codecs": [],
+                                "exts": [], "hdr": False, "size": None})
+        if f.get("width"):
+            r["width"] = max(r["width"] or 0, f["width"])
+        if f.get("fps"):
+            r["fps"] = max(r["fps"] or 0, f["fps"])
+        c = _vcodec_name(f.get("vcodec"))
+        if c and c not in r["codecs"]:
+            r["codecs"].append(c)
+        if f.get("ext") and f["ext"] not in r["exts"]:
+            r["exts"].append(f["ext"])
+        if (f.get("dynamic_range") or "SDR") != "SDR":
+            r["hdr"] = True
+        s = f.get("filesize") or f.get("filesize_approx")
+        if s:
+            r["size"] = max(r["size"] or 0, s)
+    return sorted(by_h.values(), key=lambda r: -r["height"])
+
+
 def _final_name(filename: Optional[str], opts: dict) -> Optional[str]:
     if not filename:
         return None
@@ -1260,11 +1306,73 @@ async def preview_one(url: str, opts: dict) -> dict:
         res = await _preview_run(cmd, res, opts, fn_txt)
     finally:
         fn_txt.unlink(missing_ok=True)
+    if media:
+        res.update(server=media["server"], host=media["host"])
+    if media and res.get("ok") and res.get("type") == "video" and not res.get("chosen_height"):
+        # file diretto (es. DoodStream): l'estrattore generico non ne conosce
+        # la risoluzione, la legge ffprobe dall'intestazione del file
+        await _probe_into(res, media)
     if media and res.get("ok"):
         res["webpage_url"] = url
         res["thumbnail"] = res.get("thumbnail") or media.get("thumbnail")
         res["extractor"] = f"jav.guru · server {media['server']} ({media['host']})"
     return res
+
+
+def _rate(r: Optional[str]) -> Optional[float]:
+    try:
+        n, d = (r or "").split("/")
+        return round(int(n) / int(d), 2) if int(d) else None
+    except ValueError:
+        return None
+
+
+async def _probe_into(res: dict, media: dict) -> None:
+    """Completa l'anteprima (risoluzione, codec, dimensione) con ffprobe."""
+    hdr = jav.http_headers(media)
+    cmd = ["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", "-show_format",
+           "-rw_timeout", "20000000", "-user_agent", hdr.pop("User-Agent"),
+           "-headers", "".join(f"{k}: {v}\r\n" for k, v in hdr.items()), media["url"]]
+    try:
+        async with PREVIEW_SEM:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                stdin=asyncio.subprocess.DEVNULL, start_new_session=True)
+            try:
+                out, err = await asyncio.wait_for(proc.communicate(), 45)
+            except asyncio.TimeoutError:
+                os.killpg(proc.pid, signal.SIGKILL)
+                raise RuntimeError("timeout")
+        data = json.loads(out.decode("utf-8", "replace") or "{}")
+    except Exception as e:  # anteprima comunque valida, solo senza risoluzione
+        log(f"ffprobe non riuscito: {e}", "warn", f"anteprima · {res['url']}", echo=False)
+        return
+    streams = data.get("streams") or []
+    v = next((s for s in streams if s.get("codec_type") == "video"
+              and not (s.get("disposition") or {}).get("attached_pic")), None)
+    a = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    size = _num((data.get("format") or {}).get("size"))
+    if not v or not v.get("height"):
+        if proc.returncode:
+            log(f"ffprobe: {err.decode('utf-8', 'replace').strip()[:300]}", "warn",
+                f"anteprima · {res['url']}", echo=False)
+        return
+    w, h = v.get("width"), v["height"]
+    fps = _rate(v.get("avg_frame_rate")) or _rate(v.get("r_frame_rate"))
+    hdr_on = v.get("color_transfer") in ("smpte2084", "arib-std-b67")
+    ext = (res.get("selected") or [{}])[0].get("ext") or "mp4"
+    res.update(chosen_height=h, size=res.get("size") or (int(size) if size else None),
+               resolutions=[{"height": h, "width": w, "fps": fps, "exts": [ext], "hdr": hdr_on,
+                             "codecs": [c for c in [_vcodec_name(v.get("codec_name"))] if c],
+                             "size": int(size) if size else None}])
+    sel = res.get("selected") or [{"id": "0", "ext": ext}]
+    sel[0].update(resolution=f"{w}x{h}" if w else f"{h}p", fps=fps,
+                  vcodec=v.get("codec_name") or sel[0].get("vcodec"),
+                  acodec=(a or {}).get("codec_name") or sel[0].get("acodec") or "none",
+                  abr=round(int(a["bit_rate"]) / 1000) if a and str(a.get("bit_rate", "")).isdigit() else sel[0].get("abr"),
+                  size=sel[0].get("size") or (int(size) if size else None))
+    res["selected"] = sel
+    res["resolution"] = sel[0]["resolution"]
 
 
 async def _preview_run(cmd: list[str], res: dict, opts: dict, fn_txt: Path) -> dict:
@@ -1328,6 +1436,11 @@ async def _preview_run(cmd: list[str], res: dict, opts: dict, fn_txt: Path) -> d
         size=total,
         selected=[_fmt_info(f) for f in req],
         formats_count=len(info.get("formats") or []),
+        resolutions=_resolutions(info.get("formats") or []),
+        audio_only=resolve_preset(opts)["audio"],
+        chosen_height=max((f.get("height") or 0 for f in req
+                           if f.get("vcodec") != "none" and isinstance(f.get("height"), int)),
+                          default=None) or None,
     )
     return res
 
@@ -1371,6 +1484,36 @@ async def jav_servers(body: JavLookup):
         return {**r, "ok": True, "url": u}
 
     return {"results": await asyncio.gather(*(one(u) for u in urls))}
+
+
+class JavPreview(BaseModel):
+    url: str
+    servers: list[str]
+    preset: str = "best"
+    subdir: str = ""
+    embed_metadata: bool = True
+
+
+@app.post("/api/jav/preview")
+async def jav_preview(body: JavPreview):
+    """Anteprima di un video jav.guru su ciascuno dei server indicati (senza
+    ripiego), per confrontarne risoluzione e dimensione prima di scegliere."""
+    if not jav.is_jav_url(body.url.strip()):
+        raise HTTPException(400, "Non è un link di jav.guru")
+    servers = list(dict.fromkeys(s.strip().upper() for s in body.servers if s.strip()))
+    if not servers or len(servers) > 8 or not all(re.fullmatch(r"[A-Z0-9]{1,12}", s) for s in servers):
+        raise HTTPException(400, "Server di streaming non validi")
+    _, opts = validate_request(NewJobs(urls=body.url, preset=body.preset, subdir=body.subdir,
+                                       embed_metadata=body.embed_metadata, embed_thumbnail=False))
+    await READY.wait()
+
+    async def one(sid: str) -> dict:
+        r = await preview_one(body.url.strip(), dict(opts, jav_server=sid, jav_fallback=False))
+        return {**r, "server": sid}
+
+    results = await asyncio.gather(*(one(s) for s in servers), return_exceptions=True)
+    return {"results": [r if isinstance(r, dict) else {"server": s, "ok": False, "error": str(r)}
+                        for s, r in zip(servers, results)]}
 
 
 @app.get("/api/jobs")

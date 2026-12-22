@@ -32,6 +32,10 @@ from typing import Optional
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+# Alcuni host (LuluStream, MaxStream: player XFileSharing) legano il token del
+# flusso agli header della richiesta della pagina embed: Accept-Language deve
+# essere identico anche nelle richieste di yt-dlp e ffprobe, altrimenti 403.
+ACCEPT_LANGUAGE = "en-US,en;q=0.9"
 SITE = "https://jav.guru/"
 TIMEOUT = 20
 MAX_PAGE = 4 * 1024 * 1024
@@ -41,18 +45,19 @@ BLOCKED_HOSTS = ("k2s.cc", "keep2share", "rapidgator", "tezfiles", "fboom", "fil
                  "nitroflare", "katfile", "ddownload", "uploaded", "turbobit", "mexa.sh")
 
 
-# pulsanti di jav.guru da ignorare: il loro flusso risponde sempre 403 a yt-dlp
-# (LU = LuluStream, JK = MaxStream). Non compaiono nella pagina JAV e non
-# vengono provati nemmeno in automatico.
-HIDDEN_SERVERS = ("LU", "JK")
+# pulsanti di jav.guru da ignorare: non compaiono nella pagina JAV e non vengono
+# provati nemmeno in automatico. Vuoto: LU e JK funzionano da quando yt-dlp
+# manda lo stesso Accept-Language del resolver (vedi ACCEPT_LANGUAGE).
+HIDDEN_SERVERS: tuple[str, ...] = ()
 
 # classifica dei server, dal migliore: decide l'ordine in cui compaiono nella
 # pagina JAV e l'ordine in cui li prova "Automatico" (e il fallback).
 # DD = file originale (qualità più alta) e veloce; VI = 1080p più compresso,
-# veloce; SB = 1080p meglio di VI ma lento; VO = spesso solo 480p.
+# veloce; SB = 1080p meglio di VI ma lento; LU (LuluStream) e JK (MaxStream) =
+# solo 720p ma veloci; VO = spesso solo 480p.
 # I server non in classifica vanno in fondo, nell'ordine della pagina.
 # La legenda con le stesse posizioni è in JAV_RANK di index.html.
-SERVER_RANK = ("DD", "VI", "SB", "VO")
+SERVER_RANK = ("DD", "VI", "SB", "JK", "LU", "VO")
 
 
 def server_rank(sid: str) -> int | None:
@@ -102,7 +107,7 @@ _NOREDIR = urllib.request.build_opener(_NoRedirect)
 
 def _request(url: str, referer: Optional[str] = None, data: Optional[bytes] = None,
              headers: Optional[dict] = None) -> urllib.request.Request:
-    h = {"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"}
+    h = {"User-Agent": UA, "Accept-Language": ACCEPT_LANGUAGE}
     if referer:
         h["Referer"] = referer
     h.update(headers or {})
@@ -403,6 +408,12 @@ def resolve(url: str, server: str = "", fallback: bool = True, exclude: tuple = 
     raise JavError("nessun server di streaming funzionante (" + "; ".join(attempts) + ")")
 
 
+def http_headers(media: dict) -> dict:
+    """Header da usare per leggere il flusso fuori da yt-dlp (es. ffprobe)."""
+    return {"Referer": media["referer"], "Origin": _origin(media["referer"]), "User-Agent": UA,
+            "Accept-Language": ACCEPT_LANGUAGE}
+
+
 def ytdlp_args(media: dict, embed_metadata: bool = False) -> list[str]:
     """Header dell'host e titolo/id presi da jav.guru (l'estrattore generico
     altrimenti chiamerebbe il file "master").
@@ -415,6 +426,8 @@ def ytdlp_args(media: dict, embed_metadata: bool = False) -> list[str]:
     args = ["--referer", media["referer"],
             "--add-header", "Origin:" + _origin(media["referer"]),
             "--add-header", "User-Agent:" + UA,
+            # deve coincidere con quello del resolver (token legato agli header)
+            "--add-header", "Accept-Language:" + ACCEPT_LANGUAGE,
             # un eventuale --throttled-rate globale farebbe riestrarre all'infinito
             # (l'URL è già risolto e questi host sono spesso lenti): disattivato
             "--throttled-rate", "0"]
